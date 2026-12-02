@@ -1,4 +1,4 @@
-"""DB 표(테이블) 정의: users, ledger, sessions."""
+"""DB 표(테이블) 정의: users, ledger, sessions, login_failures."""
 import enum
 from datetime import datetime, timezone
 
@@ -83,3 +83,14 @@ class UserSession(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class LoginFailure(Base):
+    """로그인 실패 기록. 짧은 시간에 너무 많이 틀리면 잠깐 막는 데 써요."""
+
+    __tablename__ = "login_failures"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    email: Mapped[str] = mapped_column(String(255), index=True)
+    ip: Mapped[str] = mapped_column(String(45))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)

@@ -6,6 +6,8 @@
   <p class="brand-sub">덕성 기숙사에서 같이 사고, 안전하게 정산해요</p>
 </div>
 <form method="post" action="/login" novalidate>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="next" value="{{ next }}">
   <label for="school_email">학교 이메일</label>
   <input id="school_email" name="school_email" type="email" autocomplete="username"
          placeholder="학번@duksung.ac.kr" value="{{ email }}" class="{{ 'invalid' if error }}">

@@ -39,3 +39,5 @@ legend { font-size: 13px; font-weight: 600; margin-bottom: 6px; }
 .btn-primary.spaced { margin-top: 20px; }
 .center { text-align: center; margin-top: 20px; }
 .center a { color: var(--primary); font-weight: 700; text-decoration: none; }
+.logout-form { display: inline; }
+.btn-link { background: none; border: 0; padding: 0; color: var(--primary); font-weight: 700; cursor: pointer; font-size: 14px; }
