@@ -1,4 +1,4 @@
-"""DB 표(테이블) 정의. 지금은 users와 ledger 두 개만 있어요."""
+"""DB 표(테이블) 정의: users, ledger, sessions."""
 import enum
 from datetime import datetime, timezone
 
@@ -70,3 +70,16 @@ class LedgerEntry(Base):
 def _ledger_is_append_only(mapper, connection, target):
     """원장은 수정·삭제할 수 없어요. 잘못되면 반대 방향 기록을 새로 쌓아요."""
     raise RuntimeError("원장은 수정하거나 삭제할 수 없어요.")
+
+
+class UserSession(Base):
+    """로그인 세션. 쿠키에는 무작위 토큰만 주고, DB에는 그 토큰의 해시만 저장해요.
+    DB가 새도 세션 토큰을 알 수 없고, 로그아웃하면 행을 지워서 서버에서 바로 무효가 돼요."""
+
+    __tablename__ = "sessions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

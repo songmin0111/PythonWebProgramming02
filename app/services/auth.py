@@ -3,13 +3,27 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.security import hash_password
+from app.core.security import hash_password, verify_password
 from app.models import SIGNUP_BONUS, LedgerEntry, LedgerType, User
 from app.schemas.auth import SignupForm
 
 
 class EmailAlreadyRegistered(Exception):
     pass
+
+
+# 없는 이메일일 때도 똑같이 해시 검증을 한 번 하려고 쓰는 가짜 해시예요.
+# (응답 시간 차이로 "가입된 이메일인지" 알아내는 것을 막아요)
+_DUMMY_HASH = hash_password("dummy-password-for-timing")
+
+
+def authenticate(db: Session, email: str, password: str) -> User | None:
+    """이메일·비밀번호가 맞으면 User, 아니면 None. 실패 이유는 구분하지 않아요."""
+    user = db.scalar(select(User).where(User.school_email == email.strip().lower()))
+    if user is None:
+        verify_password(password, _DUMMY_HASH)
+        return None
+    return user if verify_password(password, user.password_hash) else None
 
 
 def signup(db: Session, data: SignupForm) -> User:

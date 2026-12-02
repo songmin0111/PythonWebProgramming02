@@ -33,3 +33,9 @@ legend { font-size: 13px; font-weight: 600; margin-bottom: 6px; }
 .notice span { color: var(--muted); font-size: 13px; margin-top: 4px; }
 .btn-primary { width: 100%; padding: 16px; border: 0; border-radius: var(--radius);
   background: var(--primary); color: #fff; font-size: 16px; font-weight: 700; cursor: pointer; }
+.brand { text-align: center; margin: 32px 0 24px; }
+.brand-name { color: var(--primary); font-size: 36px; margin: 0 0 8px; }
+.brand-sub { color: var(--muted); font-size: 14px; margin: 0; }
+.btn-primary.spaced { margin-top: 20px; }
+.center { text-align: center; margin-top: 20px; }
+.center a { color: var(--primary); font-weight: 700; text-decoration: none; }
