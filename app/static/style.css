@@ -57,6 +57,22 @@ p, h1 { margin: 0; }
 .input:focus { border-color: var(--color-primary); }
 .input.invalid { border-color: var(--color-primary); }
 
+/* 비밀번호 칸: 오른쪽에 눈 버튼 */
+.input-wrap { position: relative; width: 100%; }
+.input-with-button { padding-right: 52px; }
+.eye-toggle {
+  position: absolute; top: 0; right: 0;
+  width: 50px; height: 50px;
+  display: flex; align-items: center; justify-content: center;
+  border: 0; background: none; padding: 0; cursor: pointer;
+  color: var(--color-ink-sub);
+  border-radius: var(--radius-input);
+}
+.eye-toggle:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -4px; }
+.eye-toggle .eye-closed { display: none; }
+.eye-toggle[aria-pressed="true"] .eye-open { display: none; }
+.eye-toggle[aria-pressed="true"] .eye-closed { display: block; }
+
 .error { font-size: 13px; font-weight: 600; color: var(--color-primary); }
 
 .btn-primary {

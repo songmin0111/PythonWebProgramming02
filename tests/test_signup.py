@@ -53,7 +53,7 @@ def test_duplicate_email_rejected_even_with_different_case(client, db):
     ],
 )
 def test_weak_passwords_rejected(client, db, password, message):
-    r = signup(client, password=password)
+    r = signup(client, password=password, password_confirm=password)
     assert r.status_code == 400
     assert message in r.text
     assert db.query(User).count() == 0
@@ -78,8 +78,28 @@ def test_invalid_fields_rejected(client, db, field, value):
 
 
 def test_signup_does_not_echo_password(client):
-    r = signup(client, password="abc")
+    r = signup(client, password="abc", password_confirm="abc")
     assert 'value="abc"' not in r.text
+
+
+def test_password_confirm_mismatch_rejected(client, db):
+    r = signup(client, password_confirm="goodpass2")
+    assert r.status_code == 400
+    assert "비밀번호가 일치하지 않아요" in r.text
+    assert db.query(User).count() == 0
+
+
+def test_password_confirm_missing_rejected(client, db):
+    r = signup(client, password_confirm="")
+    assert r.status_code == 400
+    assert "비밀번호가 일치하지 않아요" in r.text
+
+
+def test_password_fields_have_eye_toggle(client):
+    html = client.get("/signup").text
+    assert 'data-toggle-password="password"' in html
+    assert 'data-toggle-password="password_confirm"' in html
+    assert "실제 돈이 아닌 가상 포인트예요" in html
 
 
 def test_signup_without_csrf_token_is_forbidden(client, db):

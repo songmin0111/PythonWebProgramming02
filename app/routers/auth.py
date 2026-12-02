@@ -49,6 +49,7 @@ def signup(
     request: Request,
     school_email: str = Form(""),
     password: str = Form(""),
+    password_confirm: str = Form(""),
     nickname: str = Form(""),
     dorm: str = Form(""),
     db: Session = Depends(get_db),
@@ -56,7 +57,13 @@ def signup(
     # 비밀번호는 다시 화면에 채워 넣지 않아요 (values에서 제외).
     values = {"school_email": school_email, "nickname": nickname, "dorm": dorm}
     try:
-        data = SignupForm(school_email=school_email, password=password, nickname=nickname, dorm=dorm)
+        data = SignupForm(
+            school_email=school_email,
+            password=password,
+            password_confirm=password_confirm,
+            nickname=nickname,
+            dorm=dorm,
+        )
     except ValidationError as e:
         # 필드별 오류. 여러 필드를 가로지르는 검사(model_validator)는 loc이 비어 있어요.
         errors = {}

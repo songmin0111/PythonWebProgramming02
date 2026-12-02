@@ -1,7 +1,7 @@
 """회원가입 입력 검증. 서버가 직접 검사해서 화면(JS)만 믿지 않아요."""
 import re
 
-from pydantic import BaseModel, field_validator, model_validator
+from pydantic import BaseModel, ValidationInfo, field_validator, model_validator
 
 from app.core.common_passwords import COMMON_PASSWORDS
 from app.models import Dorm
@@ -15,6 +15,7 @@ PASSWORD_MIN, PASSWORD_MAX = 8, 128  # 최대 길이: 너무 긴 입력으로 �
 class SignupForm(BaseModel):
     school_email: str
     password: str
+    password_confirm: str
     nickname: str
     dorm: str
 
@@ -37,6 +38,15 @@ class SignupForm(BaseModel):
             raise ValueError("비밀번호는 영문과 숫자를 모두 포함해야 해요")
         if v.lower() in COMMON_PASSWORDS:
             raise ValueError("너무 흔한 비밀번호예요. 다른 비밀번호를 써 주세요")
+        return v
+
+    @field_validator("password_confirm")
+    @classmethod
+    def _password_confirm(cls, v: str, info: ValidationInfo) -> str:
+        # password가 먼저 검사를 통과했을 때만 비교해요 (실패했으면 그 오류가 먼저 보여요).
+        password = info.data.get("password")
+        if password is not None and v != password:
+            raise ValueError("비밀번호가 일치하지 않아요")
         return v
 
     @field_validator("nickname")

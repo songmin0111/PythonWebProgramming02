@@ -16,11 +16,9 @@
              placeholder="아이디@duksung.ac.kr" value="{{ email }}">
     </div>
 
-    <div class="field">
-      <label class="field-label" for="password">비밀번호</label>
-      <input class="input {{ 'invalid' if error }}" id="password" name="password" type="password"
-             autocomplete="current-password" placeholder="••••••••">
-    </div>
+    {% with id="password", label="비밀번호", autocomplete="current-password", placeholder="••••••••", invalid=error %}
+      {% include "_password_field.html" %}
+    {% endwith %}
     {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
 
     <button type="submit" class="btn-primary">로그인</button>
