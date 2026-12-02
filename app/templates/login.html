@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}로그인 · 덕팟{% endblock %}
+{% block content %}
+<section class="login">
+  <img class="login-logo" src="{{ url_for('static', path='img/duksung-emblem.jpg') }}" alt="덕성여자대학교 엠블럼">
+  <h1 class="login-title">덕팟</h1>
+  <p class="login-sub">덕성 기숙사에서<br>같이 사고, 안전하게 정산해요</p>
+
+  <form class="stack" method="post" action="/login" novalidate>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="next" value="{{ next }}">
+
+    <div class="field">
+      <label class="field-label" for="school_email">학교 이메일</label>
+      <input class="input" id="school_email" name="school_email" type="email" autocomplete="username"
+             placeholder="아이디@duksung.ac.kr" value="{{ email }}">
+    </div>
+
+    {% with id="password", label="비밀번호", autocomplete="current-password", placeholder="••••••••", invalid=error %}
+      {% include "_password_field.html" %}
+    {% endwith %}
+    {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+
+    <button type="submit" class="btn-primary">로그인</button>
+  </form>
+
+  <a class="login-signup" href="/signup">처음이에요?  회원가입</a>
+</section>
+{% endblock %}

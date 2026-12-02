@@ -1,0 +1,5 @@
+{# 로그아웃 버튼. 로그인한 화면에서 {% include "_logout_form.html" %} 로 가져다 써요. csrf_token은 render()가 넣어 줘요. #}
+<form method="post" action="/logout" class="logout-form">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <button type="submit" class="btn-link">로그아웃</button>
+</form>

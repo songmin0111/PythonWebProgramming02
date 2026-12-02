@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}회원가입 · 덕팟{% endblock %}
+{% block body_class %}bg-tinted{% endblock %}
+{% block content %}
+<header class="topbar">
+  <a class="topbar-back" href="/login" aria-label="로그인으로 돌아가기">←</a>
+  <span class="topbar-title">회원가입</span>
+</header>
+
+<form class="signup" method="post" action="/signup" novalidate>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <h1 class="signup-title">10만 P 받고 시작해요</h1>
+
+  <div class="field">
+    <label class="field-label" for="school_email">학교 이메일</label>
+    <input class="input {{ 'invalid' if errors.get('school_email') }}" id="school_email" name="school_email"
+           type="email" autocomplete="email" placeholder="아이디@duksung.ac.kr"
+           value="{{ values.get('school_email', '') }}">
+  </div>
+  {% if errors.get('school_email') %}<p class="error">{{ errors['school_email'] }}</p>{% endif %}
+
+  {% with id="password", label="비밀번호", autocomplete="new-password", placeholder="8자 이상, 영문+숫자", invalid=errors.get('password') %}
+    {% include "_password_field.html" %}
+  {% endwith %}
+  {% if errors.get('password') %}<p class="error">{{ errors['password'] }}</p>{% endif %}
+
+  {% with id="password_confirm", label="비밀번호 확인", autocomplete="new-password", placeholder="비밀번호를 한 번 더 입력", invalid=errors.get('password_confirm') %}
+    {% include "_password_field.html" %}
+  {% endwith %}
+  {% if errors.get('password_confirm') %}<p class="error">{{ errors['password_confirm'] }}</p>{% endif %}
+
+  <div class="field">
+    <label class="field-label" for="nickname">닉네임</label>
+    <input class="input {{ 'invalid' if errors.get('nickname') }}" id="nickname" name="nickname"
+           type="text" maxlength="12" autocomplete="nickname" placeholder="솜이"
+           value="{{ values.get('nickname', '') }}">
+  </div>
+  {% if errors.get('nickname') %}<p class="error">{{ errors['nickname'] }}</p>{% endif %}
+
+  <p class="section-label" id="dorm-label">사는 곳</p>
+  <fieldset class="chips" aria-labelledby="dorm-label">
+    {% for d in dorms %}
+    <label class="chip">
+      <input type="radio" name="dorm" value="{{ d }}"
+             {{ 'checked' if values.get('dorm', dorms[0]) == d }}>
+      <span>{{ d }}</span>
+    </label>
+    {% endfor %}
+  </fieldset>
+  {% if errors.get('dorm') %}<p class="error">{{ errors['dorm'] }}</p>{% endif %}
+
+  <div class="notice">
+    <p class="notice-title">가입 즉시 100,000P 자동 지급</p>
+    <p class="notice-sub">실제 돈이 아닌 가상 포인트예요</p>
+  </div>
+
+  <div class="spacer"></div>
+  <button type="submit" class="btn-primary">가입하고 시작하기</button>
+</form>
+{% endblock %}
