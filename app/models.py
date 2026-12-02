@@ -14,6 +14,14 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+class Dorm(str, enum.Enum):
+    """가입할 때 고르는 사는 곳."""
+
+    GAON_1 = "가온I관"
+    GAON_2 = "가온II관"
+    INTERNATIONAL = "국제기숙사"
+
+
 class LedgerType(str, enum.Enum):
     """원장에 기록되는 포인트 변동 종류."""
 
@@ -34,6 +42,7 @@ class User(Base):
     school_email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
     password_hash: Mapped[str] = mapped_column(String(255))  # 비밀번호 원문은 저장하지 않아요
     nickname: Mapped[str] = mapped_column(String(30))
+    dorm: Mapped[str] = mapped_column(String(20))  # Dorm 값 중 하나
     balance: Mapped[int] = mapped_column(Integer, default=SIGNUP_BONUS)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
