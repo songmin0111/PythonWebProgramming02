@@ -1,7 +1,19 @@
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
-app = FastAPI(title="덕팟")
+from app import models  # noqa: F401  (모델을 불러와야 Base가 표를 알아요)
+from app.database import Base, engine
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    Base.metadata.create_all(bind=engine)  # 서버가 켜질 때 표가 없으면 만들어요
+    yield
+
+
+app = FastAPI(title="덕팟", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory="app/static"), name="static")
 
 
