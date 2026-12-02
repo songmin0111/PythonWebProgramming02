@@ -23,7 +23,7 @@ def test_signup_success_gives_points_and_ledger(client, db):
 def test_signup_page_renders(client):
     r = client.get("/signup")
     assert r.status_code == 200
-    assert "학교 이메일" in r.text and "가온I관" in r.text
+    assert "학교 이메일" in r.text and "가온Ⅰ관" in r.text
 
 
 def test_email_is_normalized_to_lowercase(client, db):
@@ -49,7 +49,7 @@ def test_duplicate_email_rejected_even_with_different_case(client, db):
         ("password123", "너무 흔한"),  # 흔한 비밀번호
         ("Password1234", "너무 흔한"),  # 대소문자만 바꾼 흔한 비밀번호
         ("x1" * 70, "128자 이하"),  # 너무 김
-        ("a1234567zz", "이메일"),  # 이메일(학번)이 포함됨
+        ("a1234567zz", "이메일"),  # 이메일 아이디가 포함됨
     ],
 )
 def test_weak_passwords_rejected(client, db, password, message):

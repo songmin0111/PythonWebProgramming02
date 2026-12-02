@@ -1,43 +1,147 @@
+/* 덕팟 공통 스타일. 색·모서리 값은 Figma 변수 이름을 그대로 따라요. */
 :root {
-  --primary: #9B1D4F;
-  --text: #1c1b1f;
-  --muted: #6b6870;
-  --bg: #f7f5f6;
-  --surface: #ffffff;
-  --border: #e4e0e3;
-  --error: #c62828;
-  --notice-bg: #fff3cd;
-  --radius: 14px;
+  --color-primary: #9b1d4f;
+  --color-ink: #1b1519;
+  --color-ink-sub: #6f656a;
+  --color-line: #eee7ea;
+  --color-bg: #f8f5f6;
+  --color-white: #ffffff;
+  --color-accent-soft: #fff4d1;
+
+  --radius-input: 14px;
+  --radius-button: 16px;
+  --radius-card: 16px;
+
+  --font-family: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
 }
+
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--text);
-  font-family: Pretendard, "IBM Plex Sans KR", system-ui, sans-serif; }
-.page { max-width: 390px; margin: 0 auto; padding: 24px 20px 40px; }
-h1 { font-size: 24px; margin: 8px 0 24px; }
-label { display: block; font-size: 13px; font-weight: 600; margin: 16px 0 6px; }
-input[type=text], input[type=email], input[type=password] {
-  width: 100%; padding: 14px; font-size: 15px; background: var(--surface);
-  border: 1px solid var(--border); border-radius: var(--radius); }
-input.invalid { border-color: var(--error); }
-.error { color: var(--error); font-size: 13px; margin: 6px 0 0; }
-fieldset { border: 0; padding: 0; margin: 16px 0 0; }
-legend { font-size: 13px; font-weight: 600; margin-bottom: 6px; }
-.chip { display: inline-block; margin: 0 6px 0 0; }
-.chip input { position: absolute; opacity: 0; }
-.chip span { display: inline-block; padding: 8px 14px; border: 1px solid var(--border);
-  border-radius: 999px; background: var(--surface); font-size: 14px; cursor: pointer; }
-.chip input:checked + span { background: var(--text); color: #fff; }
-.chip input:focus-visible + span { outline: 2px solid var(--primary); }
-.notice { background: var(--notice-bg); border-radius: var(--radius); padding: 14px; margin: 24px 0; }
-.notice strong, .notice span { display: block; }
-.notice span { color: var(--muted); font-size: 13px; margin-top: 4px; }
-.btn-primary { width: 100%; padding: 16px; border: 0; border-radius: var(--radius);
-  background: var(--primary); color: #fff; font-size: 16px; font-weight: 700; cursor: pointer; }
-.brand { text-align: center; margin: 32px 0 24px; }
-.brand-name { color: var(--primary); font-size: 36px; margin: 0 0 8px; }
-.brand-sub { color: var(--muted); font-size: 14px; margin: 0; }
-.btn-primary.spaced { margin-top: 20px; }
-.center { text-align: center; margin-top: 20px; }
-.center a { color: var(--primary); font-weight: 700; text-decoration: none; }
+html, body { margin: 0; }
+body {
+  font-family: var(--font-family);
+  color: var(--color-ink);
+  line-height: 1.4;
+  background: var(--color-white);
+  -webkit-font-smoothing: antialiased;
+}
+body.bg-tinted { background: var(--color-bg); }
+p, h1 { margin: 0; }
+
+/* 화면 틀: 모바일 폭(390px) 기준, 화면 높이만큼 채워요 */
+.screen {
+  max-width: 390px;
+  min-height: 100vh;
+  min-height: 100dvh;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ---------- 공통 부품 ---------- */
+.stack { display: flex; flex-direction: column; gap: 16px; width: 100%; }
+
+.field { display: flex; flex-direction: column; gap: 8px; width: 100%; }
+.field-label { font-size: 13px; font-weight: 600; color: var(--color-ink); }
+.input {
+  width: 100%;
+  height: 50px;
+  padding: 0 16px;
+  font: 400 15px/1.4 var(--font-family);
+  color: var(--color-ink);
+  background: var(--color-white);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-input);
+  outline: none;
+}
+.input::placeholder { color: var(--color-ink-sub); }
+.input:focus { border-color: var(--color-primary); }
+.input.invalid { border-color: var(--color-primary); }
+
+.error { font-size: 13px; font-weight: 600; color: var(--color-primary); }
+
+.btn-primary {
+  width: 100%;
+  height: 54px;
+  border: 0;
+  border-radius: var(--radius-button);
+  background: var(--color-primary);
+  color: var(--color-white);
+  font: 700 16px/1.4 var(--font-family);
+  cursor: pointer;
+}
+.btn-primary:focus-visible { outline: 3px solid var(--color-ink); outline-offset: 2px; }
+
+.btn-link {
+  background: none; border: 0; padding: 0; cursor: pointer;
+  color: var(--color-primary); font: 600 14px/1.4 var(--font-family);
+}
 .logout-form { display: inline; }
-.btn-link { background: none; border: 0; padding: 0; color: var(--primary); font-weight: 700; cursor: pointer; font-size: 14px; }
+
+/* ---------- 01 로그인 / 37 로그인 오류 ---------- */
+.login {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  padding: 88px 24px 8px;
+}
+.login-logo { width: 104px; height: 102.7px; object-fit: contain; }
+.login-title { font-size: 40px; font-weight: 700; color: var(--color-primary); }
+.login-sub { font-size: 16px; font-weight: 500; color: var(--color-ink-sub); text-align: center; }
+.login-signup {
+  font-size: 14px; font-weight: 600; color: var(--color-primary);
+  text-decoration: none; white-space: pre;
+}
+
+/* ---------- 02 회원가입 / 38 회원가입 입력 오류 ---------- */
+.topbar {
+  height: 64px;
+  padding: 0 24px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--color-ink);
+}
+.topbar-back { font-size: 22px; font-weight: 500; color: inherit; text-decoration: none; }
+.topbar-title { font-size: 19px; font-weight: 700; }
+
+.signup {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 8px 24px 32px;
+}
+.signup-title { font-size: 26px; font-weight: 700; color: var(--color-ink); }
+.section-label { font-size: 13px; font-weight: 600; color: var(--color-ink); }
+
+.chips { display: flex; gap: 8px; border: 0; padding: 0; margin: 0; min-width: 0; }
+.chip { position: relative; }
+.chip input { position: absolute; opacity: 0; width: 0; height: 0; }
+.chip span {
+  display: inline-block;
+  padding: 8px 14px;
+  border-radius: 100px;
+  border: 1px solid var(--color-line);
+  background: var(--color-white);
+  color: var(--color-ink-sub);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.chip input:checked + span { background: var(--color-ink); border-color: var(--color-ink); color: var(--color-white); }
+.chip input:focus-visible + span { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+
+.notice {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 16px;
+  border-radius: var(--radius-card);
+  background: var(--color-accent-soft);
+}
+.notice-title { font-size: 15px; font-weight: 700; color: var(--color-ink); }
+.notice-sub { font-size: 13px; font-weight: 400; color: var(--color-ink-sub); }
+
+.spacer { flex: 1; }

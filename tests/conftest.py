@@ -21,7 +21,7 @@ VALID = {
     "school_email": "a1234567@duksung.ac.kr",
     "password": "goodpass1",
     "nickname": "솜이",
-    "dorm": "가온I관",
+    "dorm": "가온Ⅰ관",
 }
 
 

@@ -56,8 +56,8 @@ class SignupForm(BaseModel):
 
     @model_validator(mode="after")
     def _password_not_email(self):
-        # 이메일 앞부분이 비밀번호에 그대로 들어가면 추측하기 쉬워요.
+        # 이메일 아이디(@ 앞부분)가 비밀번호에 그대로 들어가면 추측하기 쉬워요.
         local = self.school_email.split("@")[0]
         if len(local) >= 4 and local in self.password.lower():
-            raise ValueError("비밀번호에 이메일(학번)을 넣을 수 없어요")
+            raise ValueError("비밀번호에 이메일 아이디를 넣을 수 없어요")
         return self

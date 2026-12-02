@@ -17,8 +17,8 @@ def _now() -> datetime:
 class Dorm(str, enum.Enum):
     """가입할 때 고르는 사는 곳."""
 
-    GAON_1 = "가온I관"
-    GAON_2 = "가온II관"
+    GAON_1 = "가온Ⅰ관"
+    GAON_2 = "가온Ⅱ관"
     INTERNATIONAL = "국제기숙사"
 
 
