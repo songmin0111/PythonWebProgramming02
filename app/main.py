@@ -5,6 +5,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app import models  # noqa: F401  (모델을 불러와야 Base가 표를 알아요)
 from app.database import Base, engine
+from app.routers import auth
 
 
 @asynccontextmanager
@@ -14,6 +15,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="덕팟", lifespan=lifespan)
+app.include_router(auth.router)
 app.mount("/static", StaticFiles(directory="app/static"), name="static")
 
 

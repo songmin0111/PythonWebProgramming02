@@ -1,0 +1,35 @@
+:root {
+  --primary: #9B1D4F;
+  --text: #1c1b1f;
+  --muted: #6b6870;
+  --bg: #f7f5f6;
+  --surface: #ffffff;
+  --border: #e4e0e3;
+  --error: #c62828;
+  --notice-bg: #fff3cd;
+  --radius: 14px;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text);
+  font-family: Pretendard, "IBM Plex Sans KR", system-ui, sans-serif; }
+.page { max-width: 390px; margin: 0 auto; padding: 24px 20px 40px; }
+h1 { font-size: 24px; margin: 8px 0 24px; }
+label { display: block; font-size: 13px; font-weight: 600; margin: 16px 0 6px; }
+input[type=text], input[type=email], input[type=password] {
+  width: 100%; padding: 14px; font-size: 15px; background: var(--surface);
+  border: 1px solid var(--border); border-radius: var(--radius); }
+input.invalid { border-color: var(--error); }
+.error { color: var(--error); font-size: 13px; margin: 6px 0 0; }
+fieldset { border: 0; padding: 0; margin: 16px 0 0; }
+legend { font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+.chip { display: inline-block; margin: 0 6px 0 0; }
+.chip input { position: absolute; opacity: 0; }
+.chip span { display: inline-block; padding: 8px 14px; border: 1px solid var(--border);
+  border-radius: 999px; background: var(--surface); font-size: 14px; cursor: pointer; }
+.chip input:checked + span { background: var(--text); color: #fff; }
+.chip input:focus-visible + span { outline: 2px solid var(--primary); }
+.notice { background: var(--notice-bg); border-radius: var(--radius); padding: 14px; margin: 24px 0; }
+.notice strong, .notice span { display: block; }
+.notice span { color: var(--muted); font-size: 13px; margin-top: 4px; }
+.btn-primary { width: 100%; padding: 16px; border: 0; border-radius: var(--radius);
+  background: var(--primary); color: #fff; font-size: 16px; font-weight: 700; cursor: pointer; }
