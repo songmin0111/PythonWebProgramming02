@@ -1,0 +1,9 @@
+fastapi
+uvicorn[standard]
+jinja2
+sqlalchemy
+pwdlib[argon2]
+python-multipart
+itsdangerous
+python-dotenv
+httpx
