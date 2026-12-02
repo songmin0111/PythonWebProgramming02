@@ -30,10 +30,10 @@ class User(Base):
     __table_args__ = (CheckConstraint("balance >= 0", name="ck_users_balance_nonnegative"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    username: Mapped[str] = mapped_column(String(30), unique=True, index=True)  # 로그인 아이디
+    # 학교 이메일이 곧 로그인 아이디예요. 소문자로 정리해서 저장하고 중복 가입은 막아요.
+    school_email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
     password_hash: Mapped[str] = mapped_column(String(255))  # 비밀번호 원문은 저장하지 않아요
     nickname: Mapped[str] = mapped_column(String(30))
-    school_email: Mapped[str] = mapped_column(String(255))  # 형식만 검사, 중복은 허용
     balance: Mapped[int] = mapped_column(Integer, default=SIGNUP_BONUS)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
