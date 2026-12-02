@@ -9,11 +9,13 @@ import hashlib
 import hmac
 import secrets
 
-from fastapi import Form, HTTPException, Request
+from fastapi import Form, Header, HTTPException, Request
 
 from app.core.config import get_settings
 
 CSRF_COOKIE = "dukpot_csrf"
+CSRF_HEADER = "X-CSRF-Token"  # JavaScript(fetch)로 보낼 때 토큰을 싣는 헤더 이름
+CSRF_ERROR = "잘못된 요청이에요. 페이지를 새로고침한 뒤 다시 시도해 주세요."
 
 
 def new_cookie_value() -> str:
@@ -31,7 +33,16 @@ def is_valid(cookie_value: str | None, token: str | None) -> bool:
     return hmac.compare_digest(form_token(cookie_value), token)  # 시간차 공격 방지용 비교
 
 
-def verify_csrf(request: Request, csrf_token: str = Form("")) -> None:
-    """POST 라우트에 Depends로 붙여요. 실패하면 403."""
+def verify_csrf(request: Request, csrf_token: str = Form("", description="화면에 숨겨진 CSRF 토큰")) -> None:
+    """화면 폼으로 받는 POST 라우트에 Depends로 붙여요. 실패하면 403."""
     if not is_valid(request.cookies.get(CSRF_COOKIE), csrf_token):
-        raise HTTPException(status_code=403, detail="잘못된 요청이에요. 페이지를 새로고침한 뒤 다시 시도해 주세요.")
+        raise HTTPException(status_code=403, detail=CSRF_ERROR)
+
+
+def verify_csrf_header(
+    request: Request,
+    x_csrf_token: str = Header("", alias=CSRF_HEADER, description="화면의 <meta name=\"csrf-token\"> 값"),
+) -> None:
+    """/api 아래 JSON용 POST·PATCH·DELETE에 붙여요. 폼 대신 헤더로 토큰을 받아요. 실패하면 403."""
+    if not is_valid(request.cookies.get(CSRF_COOKIE), x_csrf_token):
+        raise HTTPException(status_code=403, detail=CSRF_ERROR)

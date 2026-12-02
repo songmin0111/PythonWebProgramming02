@@ -1,5 +1,5 @@
-from fastapi import APIRouter, Depends, Form, Request
-from fastapi.responses import RedirectResponse
+from fastapi import APIRouter, Depends, Form, Query, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
@@ -14,7 +14,9 @@ from app.services import login_throttle
 from app.services import session as session_service
 from app.templating import render
 
-router = APIRouter()
+router = APIRouter(tags=["인증 (화면)"])
+
+HTML = {"content": {"text/html": {}}}
 DORMS = [d.value for d in Dorm]
 
 LOGIN_ERROR = "이메일 또는 비밀번호가 맞지 않아요"  # 어떤 경우든 같은 메시지 (계정 존재 여부 숨김)
@@ -39,19 +41,31 @@ def _signup_page(request: Request, status: int = 200, errors=None, values=None):
     )
 
 
-@router.get("/signup")
+@router.get("/signup", summary="회원가입 화면", response_class=HTMLResponse)
 def signup_page(request: Request):
     return _signup_page(request)
 
 
-@router.post("/signup", dependencies=[Depends(verify_csrf)])
+@router.post(
+    "/signup",
+    dependencies=[Depends(verify_csrf)],
+    summary="회원가입 처리",
+    description="가입하면 100,000P를 지급하고 원장에 SIGNUP을 남긴 뒤 로그인 화면으로 이동합니다.",
+    response_class=HTMLResponse,
+    status_code=303,
+    responses={
+        303: {"description": "가입 성공 → /login 으로 이동"},
+        400: {**HTML, "description": "입력 오류 (이메일 형식·중복, 비밀번호 규칙·불일치, 닉네임, 사는 곳). 회원가입 화면을 오류 문구와 함께 다시 보여 줍니다"},
+        403: {"description": "CSRF 토큰이 없거나 틀렸습니다"},
+    },
+)
 def signup(
     request: Request,
-    school_email: str = Form(""),
-    password: str = Form(""),
-    password_confirm: str = Form(""),
-    nickname: str = Form(""),
-    dorm: str = Form(""),
+    school_email: str = Form("", description="학교 이메일 (아이디@duksung.ac.kr)"),
+    password: str = Form("", description="비밀번호 (8~128자, 영문+숫자, 흔한 비밀번호·이메일 아이디 포함 불가)"),
+    password_confirm: str = Form("", description="비밀번호 확인 (비밀번호와 같아야 합니다)"),
+    nickname: str = Form("", description="닉네임 (1~12자)"),
+    dorm: str = Form("", description="사는 곳: 가온Ⅰ관 · 가온Ⅱ관 · 국제기숙사"),
     db: Session = Depends(get_db),
 ):
     # 비밀번호는 다시 화면에 채워 넣지 않아요 (values에서 제외).
@@ -86,17 +100,30 @@ def _login_page(request: Request, status: int = 200, error: str = "", email: str
     )
 
 
-@router.get("/login")
-def login_page(request: Request, next: str = ""):
+@router.get("/login", summary="로그인 화면", response_class=HTMLResponse)
+def login_page(request: Request, next: str = Query("", description="로그인 후 돌아갈 내부 경로 (예: /pots/3)")):
     return _login_page(request, next_url=safe_next(next, ""))
 
 
-@router.post("/login", dependencies=[Depends(verify_csrf)])
+@router.post(
+    "/login",
+    dependencies=[Depends(verify_csrf)],
+    summary="로그인 처리",
+    description="성공하면 세션 쿠키를 새로 발급하고 next(없으면 /pots)로 이동합니다. 같은 이메일·IP로 10분 안에 5번 틀리면 잠깁니다.",
+    response_class=HTMLResponse,
+    status_code=303,
+    responses={
+        303: {"description": "로그인 성공 → next 또는 /pots 로 이동"},
+        401: {**HTML, "description": "이메일 또는 비밀번호가 맞지 않습니다"},
+        403: {"description": "CSRF 토큰이 없거나 틀렸습니다"},
+        429: {**HTML, "description": "로그인 시도가 너무 많습니다 (10분 뒤 다시 시도)"},
+    },
+)
 def login(
     request: Request,
-    school_email: str = Form(""),
-    password: str = Form(""),
-    next: str = Form(""),
+    school_email: str = Form("", description="학교 이메일"),
+    password: str = Form("", description="비밀번호"),
+    next: str = Form("", description="로그인 후 돌아갈 내부 경로 (선택)"),
     db: Session = Depends(get_db),
 ):
     email = school_email.strip().lower()
@@ -130,7 +157,14 @@ def login(
     return response
 
 
-@router.post("/logout", dependencies=[Depends(verify_csrf)])
+@router.post(
+    "/logout",
+    dependencies=[Depends(verify_csrf)],
+    summary="로그아웃",
+    description="세션을 지우고 쿠키를 삭제한 뒤 로그인 화면으로 이동합니다.",
+    status_code=303,
+    responses={303: {"description": "로그인 화면으로 이동"}, 403: {"description": "CSRF 토큰이 없거나 틀렸습니다"}},
+)
 def logout(request: Request, db: Session = Depends(get_db)):
     session_service.delete_session(db, request.cookies.get(session_service.SESSION_COOKIE))
     response = RedirectResponse("/login", status_code=303)

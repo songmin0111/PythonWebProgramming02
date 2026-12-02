@@ -3,6 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- JavaScript(fetch)로 값을 바꾸는 요청을 보낼 때 X-CSRF-Token 헤더에 넣는 토큰 -->
+  <meta name="csrf-token" content="{{ csrf_token }}">
   <title>{% block title %}덕팟{% endblock %}</title>
   <!-- Pretendard 글꼴 (Figma 기준 글꼴). 쓰는 글자만 내려받는 dynamic-subset 버전이에요. -->
   <link rel="stylesheet" crossorigin

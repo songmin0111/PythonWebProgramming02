@@ -1,11 +1,16 @@
 """여러 라우터가 같이 쓰는 의존성. 다른 기능(팟, 지갑 등)도 이걸 그대로 가져다 써요.
 
+    # 화면(HTML)을 돌려주는 주소: 로그인 안 했으면 로그인 화면으로 보내요.
     @router.get("/pots")
     def pots(user: User = Depends(require_login)): ...
+
+    # /api 아래 JSON 주소: 로그인 안 했으면 401과 오류 메시지(JSON)를 줘요.
+    @router.get("/api/me")
+    def me(user: User = Depends(require_login_api)): ...
 """
 from urllib.parse import quote
 
-from fastapi import Depends, Request
+from fastapi import Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
@@ -37,3 +42,10 @@ def require_login(request: Request, user: User | None = Depends(get_current_user
 def login_required_handler(request: Request, exc: LoginRequired) -> RedirectResponse:
     target = "/login" + (f"?next={quote(exc.next_url, safe='')}" if exc.next_url else "")
     return RedirectResponse(target, status_code=303)
+
+
+def require_login_api(user: User | None = Depends(get_current_user)) -> User:
+    """/api 아래 JSON 주소용. 화면 이동 대신 401을 돌려줘서 JavaScript가 처리하게 해요."""
+    if user is None:
+        raise HTTPException(status_code=401, detail="로그인이 필요해요")
+    return user
