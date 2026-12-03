@@ -26,3 +26,6 @@ uploads/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Tailwind로 만든 CSS (Docker 빌드 때 자동 생성, 원본은 app/styles/app.css)
+app/static/dist/
