@@ -22,6 +22,8 @@
   --color-accent: #ffc72c;       /* 진행 막대 채움 */
   --color-primary-soft: #fbeaf1;
   --color-ink-mute: #a89fa3;
+  --color-success: #16805a;      /* 모집 완료, 주문 확정 */
+  --color-success-soft: #e4f5ee;
 
   /* 글꼴: Pretendard (base.html에서 CDN 로드) */
   --font-sans: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
@@ -41,6 +43,8 @@
   --text-subtitle--line-height: 1.4;
   --text-heading: 19px;      /* 상단바 제목 */
   --text-heading--line-height: 1.4;
+  --text-large: 20px;        /* 상세 금액, 강조 숫자 */
+  --text-large--line-height: 1.4;
   --text-icon: 22px;         /* 상단바 ← 아이콘 */
   --text-icon--line-height: 1.4;
   --text-headline: 22px;     /* 홈 로고, 빈 화면 제목 */
@@ -56,6 +60,7 @@
   --radius-button: 16px;
   --radius-card: 16px;
   --radius-tag: 12px;
+  --radius-cta: 12px;
 
   /* 화면 폭: 모바일 390px 기준 (max-w-mobile) */
   --container-mobile: 390px;
@@ -81,6 +86,30 @@
     @apply placeholder:text-ink-sub focus:border-primary;
   }
   .input.invalid { @apply border-primary; }
+
+  /* 작은 입력 칸 (높이 48px, 팟 만들기 폼), 오류 시 .invalid 추가 */
+  .input-compact {
+    @apply h-12 w-full rounded-search border border-line bg-white px-3.5 text-body text-ink outline-none;
+    @apply placeholder:text-ink-mute focus:border-primary read-only:bg-bg read-only:text-ink-mute;
+  }
+  .input-compact.invalid { @apply border-primary; }
+
+  /* 작은 입력 칸 라벨 */
+  .form-label { @apply text-caption font-medium text-ink-sub; }
+
+  /* 라디오 칩 (구조: label.radio-chip > input.sr-only + 글자) */
+  .radio-chip {
+    @apply inline-flex cursor-pointer items-center rounded-button border border-line bg-white px-3.5 py-1.75 text-body-sm text-ink-sub;
+    @apply has-[:checked]:border-primary has-[:checked]:bg-primary has-[:checked]:text-white;
+    @apply has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary;
+  }
+
+  /* 하단 고정 행동 버튼 (높이 52px) */
+  .cta {
+    @apply flex h-13 w-full cursor-pointer items-center justify-center rounded-cta border-0 bg-primary text-lead font-semibold text-white no-underline;
+    @apply focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-ink;
+  }
+  .cta[aria-disabled="true"] { @apply pointer-events-none bg-line text-ink-mute; }
 
   /* 오류 문구 */
   .error-text { @apply text-caption font-semibold text-primary; }

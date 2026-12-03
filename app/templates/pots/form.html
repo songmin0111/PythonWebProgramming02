@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block title %}{{ "팟 수정" if pot else "팟 만들기" }} · 덕팟{% endblock %}
+{% block content %}
+{# 06 팟 만들기 / 22 팟 수정: pot이 None이면 만들기 #}
+{% set editing = pot is not none %}
+{% set category = values.get("category", pot.category if pot else categories[0]) %}
+
+{# 한 줄 입력 칸. suffix는 칸 오른쪽 단위 글자, locked는 수정 불가 #}
+{% macro field(name, label, value, error="", placeholder="", type="text", suffix="", locked=False) %}
+<div class="flex min-w-0 flex-1 flex-col gap-2">
+  <label class="form-label" for="{{ name }}">{{ label }}</label>
+  <div class="relative">
+    <input class="input-compact {{ 'invalid' if error }} {{ 'pr-16' if suffix }}" id="{{ name }}" name="{{ name }}"
+           type="{{ type }}" value="{{ value }}" placeholder="{{ placeholder }}" {{ "readonly" if locked }}>
+    {% if suffix %}<span class="pointer-events-none absolute inset-y-0 right-3.5 flex items-center text-body text-ink-sub">{{ suffix }}</span>{% endif %}
+  </div>
+  {% if error %}<p class="error-text">{{ error }}</p>{% endif %}
+</div>
+{% endmacro %}
+
+{# 내 주문 한 줄 (메뉴 이름 + 금액) #}
+{% macro item_row(name="", price="") %}
+<div class="flex gap-2">
+  <input class="input-compact min-w-0 flex-1" name="item_name" value="{{ name }}" placeholder="메뉴 이름" aria-label="메뉴 이름">
+  <input class="input-compact w-27.5" name="item_price" type="number" min="0" value="{{ price }}" placeholder="금액" aria-label="금액">
+  <input type="hidden" name="item_qty" value="1">
+</div>
+{% endmacro %}
+
+{% with title=("팟 수정" if editing else "팟 만들기"), back_url=("/pots/" ~ pot.id if editing else "/pots") %}
+  {% include "_page_header.html" %}
+{% endwith %}
+
+<form class="flex flex-1 flex-col" method="post" action="{{ '/pots/' ~ pot.id ~ '/edit' if editing else '/pots' }}" novalidate>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <div class="flex flex-1 flex-col gap-2.25 px-6 py-2">
+    <div class="flex gap-2" role="radiogroup" aria-label="카테고리">
+      {% for c in categories %}
+      <label class="radio-chip">
+        <input class="sr-only" type="radio" name="category" value="{{ c }}" {{ "checked" if c == category }}>
+        <span>{{ c }}</span>
+      </label>
+      {% endfor %}
+    </div>
+
+    {{ field("title", "팟 제목", values.get("title", pot.title if pot else ""), errors.get("title")) }}
+    {{ field("site_name", "사이트", values.get("site_name", pot.site_name if pot else ""), errors.get("site_name")) }}
+
+    <div class="flex flex-col gap-2">
+      <label class="form-label" for="description">멤버에게 전할 말</label>
+      {# 카테고리를 바꾸면 app.js가 placeholder를 해당 예시로 교체 #}
+      <input class="input-compact {{ 'invalid' if errors.get('description') }}" id="description" name="description"
+             value="{{ values.get('description', pot.description if pot else '') }}" maxlength="200"
+             placeholder="예: {{ description_examples.get(category, '') }}"
+             data-description-examples='{{ description_examples|tojson }}'>
+      {% if errors.get("description") %}<p class="error-text">{{ errors["description"] }}</p>{% endif %}
+    </div>
+
+    {{ field("goal_amount", "목표 금액 (최소주문금액)", values.get("goal_amount", pot.goal_amount if pot else ""), errors.get("goal_amount"), type="number", suffix="P", locked=amount_locked) }}
+
+    <div class="flex gap-3">
+      {{ field("delivery_fee", "배송비", values.get("delivery_fee", pot.delivery_fee if pot else ""), errors.get("delivery_fee"), type="number", suffix="P", locked=amount_locked) }}
+      {{ field("free_delivery_min", "무료배달 기준 (선택)", values.get("free_delivery_min", pot.free_delivery_min if pot and pot.free_delivery_min else ""), errors.get("free_delivery_min"), type="number", suffix="P 이상", locked=amount_locked) }}
+    </div>
+    {% if amount_locked %}
+    <p class="text-small text-ink-mute">신청한 사람이 있어서 목표 금액, 배송비, 무료배달 기준은 바꿀 수 없어요.</p>
+    {% endif %}
+
+    <div class="flex gap-3">
+      {{ field("deadline", "모집 마감", values.get("deadline", pot.deadline.strftime("%Y-%m-%dT%H:%M") if pot else ""), errors.get("deadline"), type="datetime-local") }}
+      {{ field("pickup_place", "수령 장소", values.get("pickup_place", pot.pickup_place if pot else ""), errors.get("pickup_place")) }}
+    </div>
+
+    {% if not editing %}
+    <p class="text-body font-semibold text-ink">내 주문</p>
+    <div class="flex flex-col gap-2" id="item-rows">
+      {% for item in (values.get("items") or [{}]) %}
+        {{ item_row(item.get("name", ""), item.get("price", "")) }}
+      {% endfor %}
+    </div>
+    {% if errors.get("items") %}<p class="error-text">{{ errors["items"] }}</p>{% endif %}
+    <template id="item-row-template">{{ item_row() }}</template>
+    <button class="btn-link w-fit text-body-sm" type="button" data-add-item>+ 메뉴 추가</button>
+    <p class="text-small text-ink-mute">참여자가 각자 메뉴와 금액을 직접 입력하고, 배송비만 N빵해요. 목표 금액을 채우면 주문할 수 있어요.</p>
+    {% endif %}
+  </div>
+
+  <div class="px-6 py-3.5">
+    <button class="cta" type="submit">{{ "저장" if editing else "팟 열기" }}</button>
+  </div>
+</form>
+{% endblock %}
