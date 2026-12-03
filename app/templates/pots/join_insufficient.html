@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}잔액 부족 · 덕팟{% endblock %}
+{% block content %}
+{# 10 참여 신청 · 잔액 부족. 변수: pot, items(이름·금액), required, available #}
+{% from "_macros.html" import row %}
+
+{% with title="참여 신청", back_url="/pots/" ~ pot.id ~ "/join" %}{% include "_page_header.html" %}{% endwith %}
+
+<section class="flex flex-1 flex-col gap-4 px-6 pt-3 pb-2">
+  <div class="flex flex-col gap-1 rounded-card bg-primary-soft p-4">
+    <p class="text-body font-bold text-primary">잔액이 부족해요</p>
+    <p class="text-caption text-ink">사용 가능 {{ available|points }} · 보관에 {{ required|points }}이 필요해요</p>
+  </div>
+
+  <p class="text-body font-semibold text-ink">내 주문</p>
+  {% for item in items %}
+  <div class="flex items-center gap-3 rounded-tag bg-bg p-3">
+    <div class="flex min-w-0 flex-1 flex-col gap-0.5">
+      <p class="text-body font-semibold text-ink">{{ item.name }}</p>
+      <p class="text-small text-ink-sub">{{ item.qty }}개</p>
+    </div>
+    <p class="text-body-sm font-bold text-ink">{{ (item.price * item.qty)|won }}</p>
+  </div>
+  {% endfor %}
+
+  <div class="summary-box">
+    {{ row("필요한 포인트", required|points) }}
+    {{ row("사용 가능", available|points) }}
+    {{ row("부족", (required - available)|points, "primary") }}
+  </div>
+  <p class="text-small text-ink-mute">가상 포인트는 지갑에서 바로 충전할 수 있어요.</p>
+</section>
+
+<div class="flex flex-col gap-2 px-6 py-3.5">
+  <a class="cta" href="/wallet/charge">포인트 충전하러 가기</a>
+  <a class="cta-outline" href="/pots/{{ pot.id }}/join">돌아가기</a>
+</div>
+{% endblock %}

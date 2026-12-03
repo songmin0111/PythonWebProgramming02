@@ -1,0 +1,7 @@
+{# 요약 박스 한 줄. tone: "" / "primary" / "success" #}
+{% macro row(label, value, tone="") %}
+<div class="summary-row">
+  <span class="text-ink-sub">{{ label }}</span>
+  <span class="{{ 'font-bold text-primary' if tone == 'primary' else 'font-bold text-success' if tone == 'success' else 'font-medium text-ink' }}">{{ value }}</span>
+</div>
+{% endmacro %}
