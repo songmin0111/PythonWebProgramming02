@@ -1,5 +1,6 @@
 """DB 테이블 정의: users, ledger, sessions, login_failures"""
 import enum
+import math  # ← fee_per_person 올림 계산용
 from datetime import datetime, timezone
 
 from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Integer, String, event, UniqueConstraint
@@ -142,8 +143,74 @@ class Pot(Base):
         DateTime(timezone=True), default=_now, onupdate=_now
     )
 
-    # 파이썬 코드에서 pot.host.nickname 형태로 총대 정보를 바로 꺼내기 위한 관계 설정 (지워도 DB 테이블은 정상 생성됨)
-    host: Mapped[User] = relationship()
+    # 파이썬 코드에서 pot.host.nickname 형태로 총대 정보를 바로 꺼내기 위한 관계 설정 - User.hosted_pots와 양방향 연결
+    host: Mapped[User] = relationship(back_populates="hosted_pots")
+
+    # 템플릿 변수 약속(Pot 관계 및 계산 프로퍼티) ---
+    participations: Mapped[list["Participation"]] = relationship(back_populates="pot")
+    comments: Mapped[list["Comment"]] = relationship(
+        back_populates="pot", order_by="Comment.created_at.asc()"
+    )
+
+    @property
+    def accepted(self) -> list["Participation"]:
+        """확정된 신청 목록 (ACCEPTED · CONFIRMED · SETTLED, 총대 몫 포함)"""
+        valid = {
+            ParticipationStatus.ACCEPTED.value,
+            ParticipationStatus.CONFIRMED.value,
+            ParticipationStatus.SETTLED.value,
+        }
+        return [p for p in self.participations if p.status in valid]
+
+    @property
+    def pending(self) -> list["Participation"]:
+        """수락 대기(PENDING) 신청 목록"""
+        return [p for p in self.participations if p.status == ParticipationStatus.PENDING.value]
+
+    @property
+    def accepted_total(self) -> int:
+        """확정 신청들의 주문 금액 합계"""
+        return sum(p.item_total for p in self.accepted)
+
+    @property
+    def remaining_amount(self) -> int:
+        """목표 금액까지 남은 금액 (0 미만이면 0)"""
+        return max(0, self.goal_amount - self.accepted_total)
+
+    @property
+    def progress_percent(self) -> int:
+        """목표 달성률 (0~100 정수)"""
+        if self.goal_amount <= 0:
+            return 100
+        return min(100, int((self.accepted_total * 100) // self.goal_amount))
+
+    @property
+    def applicant_count(self) -> int:
+        """PENDING + 확정 인원 수"""
+        return len(self.pending) + len(self.accepted)
+
+    @property
+    def actual_delivery_fee(self) -> int:
+        """실제 배송비 (무료배달 기준 충족 시 0)"""
+        if self.free_delivery_min is not None and self.accepted_total >= self.free_delivery_min:
+            return 0
+        return self.delivery_fee
+
+    @property
+    def free_delivery_remaining(self) -> int | None:
+        """무료배달까지 남은 금액 (기준 없으면 None, 넘었으면 0)"""
+        if self.free_delivery_min is None:
+            return None
+        return max(0, self.free_delivery_min - self.accepted_total)
+
+    @property
+    def fee_per_person(self) -> int:
+        """1인당 배송비 분담액 (확정 인원 기준 올림, 0명이면 배송비 그대로)"""
+        count = len(self.accepted)
+        if count <= 0:
+            return self.actual_delivery_fee
+        return math.ceil(self.actual_delivery_fee / count)
+    # ---
     
 class ParticipationStatus(str, enum.Enum):
     """팟 참여 신청 상태"""
@@ -180,9 +247,18 @@ class Participation(Base):
     joined_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)  # 참여 시각
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # 수령 확인 시각(NULL 허용)
 
-    # 파이썬 코드에서 participation.pot 또는 participation.user로 바로 접근하기 위한 연결선
-    pot: Mapped[Pot] = relationship()
+    # 파이썬 코드에서 participation.pot 또는 participation.user로 바로 접근하기 위한 연결선 - Pot.participations와 양방향 연결
+    pot: Mapped[Pot] = relationship(back_populates="participations")
     user: Mapped[User] = relationship()
+
+    # 템플릿 변수 약속(Participation.items 및 is_host) ---
+    items: Mapped[list["OrderItem"]] = relationship(back_populates="participation")
+
+    @property
+    def is_host(self) -> bool:
+        """총대 본인 신청 여부"""
+        return self.pot is not None and self.user_id == self.pot.host_id
+    # ---
 
 class OrderItem(Base):
     """참여 신청별 주문 메뉴/상품 항목"""
@@ -201,8 +277,8 @@ class OrderItem(Base):
     qty: Mapped[int] = mapped_column(Integer)  # 수량 (1 이상)
     price: Mapped[int] = mapped_column(Integer)  # 금액 (0 이상)
 
-    # 파이썬 코드에서 order_item.participation 형태로 소속 신청 객체에 바로 접근하기 위한 연결선
-    participation: Mapped[Participation] = relationship()
+    # 파이썬 코드에서 order_item.participation 형태로 소속 신청 객체에 바로 접근하기 위한 연결선 - Participation.items와 양방향 연결
+    participation: Mapped[Participation] = relationship(back_populates="items")
 
 class Comment(Base):
     """팟 상세 페이지 댓글"""
@@ -215,6 +291,6 @@ class Comment(Base):
     content: Mapped[str] = mapped_column(String(300))  # 댓글 내용 (1~300자 검증은 API 스키마/라우터에서 처리)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)  # 작성 시각
 
-    # 파이썬 코드나 HTML 템플릿에서 comment.user.nickname 형태로 작성자 닉네임을 바로 꺼내기 위한 연결선
-    pot: Mapped[Pot] = relationship()
+    # 파이썬 코드나 HTML 템플릿에서 comment.user.nickname 형태로 작성자 닉네임을 바로 꺼내기 위한 연결선 - ot.comments와 양방향 연결
+    pot: Mapped[Pot] = relationship(back_populates="comments")
     user: Mapped[User] = relationship()

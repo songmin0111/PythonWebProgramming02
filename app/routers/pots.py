@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.core.csrf import verify_csrf
 from app.database import get_db
-from app.dependencies import require_login
+from app.dependencies import get_current_user, require_login
 from app.models import PotCategory, User
 from app.schemas.pots import OrderItemInput, PotCreateForm
 from app.services import pots as pot_service
@@ -16,7 +16,13 @@ router = APIRouter(prefix="/pots", tags=["공동구매 팟 (화면)"])
 
 HTML = {"content": {"text/html": {}}}
 CATEGORIES = [c.value for c in PotCategory]
-
+# 템플릿 변수 약속(description_examples: 카테고리 -> 멤버에게 전할 말 예시 문구)
+DESCRIPTION_EXAMPLES = {
+    "배달": "예: 마라탕 같이 시켜서 배달비 나눠요. 픽업 시간 맞춰주세요!",
+    "식료품": "예: 컬리에서 우유·계란 같이 담아서 무료배송 채워요.",
+    "생필품": "예: 다이소에서 묶음 상품 사서 1개씩 나눠요.",
+    "기타": "예: 함께 구매할 물품과 수령 시간을 적어주세요.",
+}
 
 def _msg(err: dict) -> str:
     return err["msg"].removeprefix("Value error, ")
@@ -28,42 +34,54 @@ def pot_list(
     request: Request,
     q: str = Query("", description="검색어 (제목, 구매 사이트, 전할 말)"),
     category: str = Query("", description="카테고리 필터 (배달 · 식료품 · 생필품 · 기타)"),
-    sort: str = Query("deadline", description="정렬 기준 (deadline: 마감 임박순, latest: 최신순)"),
+    sort: str = Query("deadline", description="정렬 기준 (deadline: 마감 임박순, new: 최신순)"),
+    user: User | None = Depends(get_current_user),  # 공통 규칙(모든 화면에 user 전달)
     db: Session = Depends(get_db),
 ):
-    pots = pot_service.list_pots(db, q=q, category=category, sort=sort)
+    normalized_sort = sort if sort in {"deadline", "new"} else "deadline"  # 허용 정렬값 보정
+    pots = pot_service.list_pots(db, q=q, category=category, sort=normalized_sort)
+    my_pot_ids = pot_service.get_my_pot_ids(db, user)  # 내가 신청한 팟 ID 집합
     return render(
         request,
         "pots/list.html",
         {
+            "user": user,  # 공통 변수
+            "active_tab": "home",  # 공통 변수 (하단 탭 활성화)
             "pots": pots,
-            "categories": CATEGORIES,
             "q": q,
-            "selected_category": category,
-            "sort": sort,
+            "category": category,
+            "sort": normalized_sort,
+            "categories": CATEGORIES,
+            "my_pot_ids": my_pot_ids,   # "참여 중" 배지 표시용
         },
     )
 
 
 # ---------- 팟 만들기 ----------
+# 템플릿 변수 약속에 맞춰 pot=None, amount_locked, description_examples, values["items"] 반영
 def _form_page(
     request: Request,
     user: User,
     status: int = 200,
     errors: dict | None = None,
     values: dict | None = None,
-    items: list[dict] | None = None,
 ):
+    form_values = dict(values) if values else {}
+    if not form_values.get("items"):
+        form_values["items"] = [{"name": "", "qty": 1, "price": ""}]
+
     return render(
         request,
         "pots/form.html",
         {
             "user": user,
-            "categories": CATEGORIES,
+            "active_tab": "new",
+            "pot": None,
+            "values": form_values,
             "errors": errors or {},
-            "values": values or {},
-            "items": items or [{"name": "", "qty": 1, "price": ""}],
-            "is_edit": False,
+            "categories": CATEGORIES,
+            "amount_locked": False,
+            "description_examples": DESCRIPTION_EXAMPLES,
         },
         status_code=status,
     )
@@ -104,18 +122,7 @@ def create_pot(
     user: User = Depends(require_login),
     db: Session = Depends(get_db),
 ):
-    values = {
-        "title": title,
-        "description": description,
-        "category": category,
-        "site_name": site_name,
-        "goal_amount": goal_amount,
-        "delivery_fee": delivery_fee,
-        "free_delivery_min": free_delivery_min,
-        "pickup_place": pickup_place,
-        "deadline": deadline,
-    }
-
+    
     # 반복 입력된 총대 주문 항목 파싱
     raw_items: list[dict] = []
     parsed_items: list[OrderItemInput] = []
@@ -137,6 +144,20 @@ def create_pot(
             errors["items"] = _msg(e.errors()[0])
         except ValueError:
             errors["items"] = "주문 항목의 수량과 단가는 숫자로 입력해 주세요"
+
+    # raw_items를 values["items"] 안으로 포함
+    values = {
+        "title": title,
+        "description": description,
+        "category": category,
+        "site_name": site_name,
+        "goal_amount": goal_amount,
+        "delivery_fee": delivery_fee,
+        "free_delivery_min": free_delivery_min,
+        "pickup_place": pickup_place,
+        "deadline": deadline,
+        "items": raw_items,
+    }
 
     # 숫자·날짜 문자열 사전 변환
     try:
@@ -162,7 +183,7 @@ def create_pot(
         errors["deadline"] = "모집 마감 시각을 선택해 주세요"
 
     if errors:
-        return _form_page(request, user, 400, errors, values, raw_items)
+        return _form_page(request, user, 400, errors, values)
 
     try:
         data = PotCreateForm(
@@ -181,7 +202,7 @@ def create_pot(
         # 필드별 오류 (여러 필드에 걸친 model_validator 검사는 loc이 비어 있음)
         for err in e.errors():
             errors[str(err["loc"][0]) if err["loc"] else "free_delivery_min"] = _msg(err)
-        return _form_page(request, user, 400, errors, values, raw_items)
+        return _form_page(request, user, 400, errors, values)
 
     pot = pot_service.create_pot(db, user, data)
     return RedirectResponse(f"/pots/{pot.id}", status_code=303)
