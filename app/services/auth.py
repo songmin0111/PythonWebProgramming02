@@ -1,4 +1,4 @@
-"""회원가입처럼 '규칙이 있는' 로직은 라우터가 아니라 여기에 둬요."""
+"""회원가입 등 규칙이 있는 로직 (라우터가 아닌 서비스에 배치)"""
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -12,13 +12,13 @@ class EmailAlreadyRegistered(Exception):
     pass
 
 
-# 없는 이메일일 때도 똑같이 해시 검증을 한 번 하려고 쓰는 가짜 해시예요.
-# (응답 시간 차이로 "가입된 이메일인지" 알아내는 것을 막아요)
+# 없는 이메일에도 해시 검증을 한 번 수행하기 위한 더미 해시
+# (응답 시간 차이로 가입 여부를 알아내는 것 방지)
 _DUMMY_HASH = hash_password("dummy-password-for-timing")
 
 
 def authenticate(db: Session, email: str, password: str) -> User | None:
-    """이메일·비밀번호가 맞으면 User, 아니면 None. 실패 이유는 구분하지 않아요."""
+    """이메일·비밀번호가 맞으면 User, 아니면 None (실패 이유는 구분하지 않음)"""
     user = db.scalar(select(User).where(User.school_email == email.strip().lower()))
     if user is None:
         verify_password(password, _DUMMY_HASH)
@@ -27,8 +27,8 @@ def authenticate(db: Session, email: str, password: str) -> User | None:
 
 
 def signup(db: Session, data: SignupForm) -> User:
-    """가입 + 100,000P 지급 + 원장(SIGNUP) 기록을 한 트랜잭션으로 처리해요.
-    중간에 하나라도 실패하면 전부 취소(rollback)돼서 '돈만 생기고 기록 없음' 같은 일이 없어요."""
+    """가입 + 100,000P 지급 + 원장(SIGNUP) 기록을 한 트랜잭션으로 처리
+    하나라도 실패하면 전부 롤백 (포인트만 생기고 기록이 없는 상태 방지)"""
     if db.scalar(select(User.id).where(User.school_email == data.school_email)):
         raise EmailAlreadyRegistered
     try:
@@ -40,7 +40,7 @@ def signup(db: Session, data: SignupForm) -> User:
             balance=SIGNUP_BONUS,
         )
         db.add(user)
-        db.flush()  # user.id를 얻어요 (아직 커밋 전)
+        db.flush()  # user.id 확보 (커밋 전)
         db.add(
             LedgerEntry(
                 user_id=user.id,
@@ -50,7 +50,7 @@ def signup(db: Session, data: SignupForm) -> User:
             )
         )
         db.commit()
-    except IntegrityError:  # 동시에 같은 이메일로 가입한 경우 DB UNIQUE가 막아줘요
+    except IntegrityError:  # 동시 가입 시 DB UNIQUE 제약으로 차단
         db.rollback()
         raise EmailAlreadyRegistered
     except Exception:

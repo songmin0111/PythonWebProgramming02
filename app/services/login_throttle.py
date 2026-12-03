@@ -1,5 +1,5 @@
-"""로그인 실패 횟수 제한. (이메일, IP) 조합마다 최근 10분 안에 5번 틀리면 잠깐 막아요.
-이메일만으로 막으면 남의 계정을 일부러 잠가 버릴 수 있어서 IP도 함께 봐요."""
+"""로그인 실패 횟수 제한. (이메일, IP) 조합마다 최근 10분 내 5회 실패 시 일시 차단
+이메일만 기준으로 하면 타인 계정을 고의로 잠글 수 있어 IP도 함께 확인"""
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import delete, func, select

@@ -1,4 +1,4 @@
-"""너무 흔해서 금지하는 비밀번호 (소문자 기준). 필요하면 계속 추가해요."""
+"""금지할 흔한 비밀번호 (소문자 기준, 필요 시 추가)"""
 COMMON_PASSWORDS = frozenset(
     {
         "password1", "password12", "password123", "password1234", "passw0rd1",

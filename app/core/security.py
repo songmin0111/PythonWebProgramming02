@@ -1,7 +1,7 @@
-"""비밀번호 해시. 원문 비밀번호는 저장도, 로그에 남기지도 않아요."""
+"""비밀번호 해시 (원문 저장·로그 기록 금지)"""
 from pwdlib import PasswordHash
 
-# argon2: 일부러 느리고 메모리를 많이 써서, 해시가 새도 무차별 대입이 어려워요.
+# argon2: 느리고 메모리 소모가 커서 해시 유출 시에도 무차별 대입이 어려움
 _hasher = PasswordHash.recommended()
 
 

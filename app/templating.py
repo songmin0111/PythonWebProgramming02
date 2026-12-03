@@ -1,15 +1,51 @@
+from datetime import datetime, timedelta, timezone
+
 from fastapi import Request
 from fastapi.templating import Jinja2Templates
 
 from app.core.config import get_settings
 from app.core.csrf import CSRF_COOKIE, form_token, new_cookie_value
 
-# Jinja2는 기본으로 {{ }} 값을 자동 이스케이프해서 XSS를 막아줘요.
+# Jinja2 기본 자동 이스케이프 ({{ }} 값, XSS 방지)
 templates = Jinja2Templates(directory="app/templates")
+
+KST = timezone(timedelta(hours=9))
+
+
+def won(value: int) -> str:
+    """4000 → 4,000원"""
+    return f"{value:,}원"
+
+
+def points(value: int) -> str:
+    """111500 → 111,500P"""
+    return f"{value:,}P"
+
+
+def deadline_text(deadline: datetime) -> str:
+    """마감 시각 → 마감 32분 전 / 오늘 마감 / 내일 마감 / 12/9 마감 (시간대 없는 값은 UTC로 간주)"""
+    if deadline.tzinfo is None:
+        deadline = deadline.replace(tzinfo=timezone.utc)
+    now = datetime.now(timezone.utc)
+    remain = deadline - now
+    if remain <= timedelta(0):
+        return "마감됨"
+    if remain < timedelta(hours=1):
+        return f"마감 {max(1, int(remain.total_seconds() // 60))}분 전"
+    days = (deadline.astimezone(KST).date() - now.astimezone(KST).date()).days
+    if days == 0:
+        return "오늘 마감"
+    if days == 1:
+        return "내일 마감"
+    local = deadline.astimezone(KST)
+    return f"{local.month}/{local.day} 마감"
+
+
+templates.env.filters.update(won=won, points=points, deadline_text=deadline_text)
 
 
 def render(request: Request, name: str, context: dict | None = None, status_code: int = 200):
-    """템플릿을 그리면서 CSRF 토큰(csrf_token)을 항상 넣어 줘요. 화면은 이 함수로 그려요."""
+    """템플릿 렌더링 + csrf_token 항상 주입 (화면은 이 함수로 렌더링)"""
     ctx = dict(context or {})
     cookie_value = request.cookies.get(CSRF_COOKIE)
     is_new = not cookie_value

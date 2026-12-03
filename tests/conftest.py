@@ -1,9 +1,9 @@
-"""테스트 공통 준비. 진짜 DB(dukpot.db)를 건드리지 않도록 임시 DB를 써요."""
+"""테스트 공통 설정 (실제 DB 대신 임시 DB 사용)"""
 import os
 import re
 import tempfile
 
-# app을 import하기 전에 환경변수를 먼저 정해야 해요 (설정은 import 때 읽혀요).
+# app import 전에 환경변수 설정 필요 (설정을 import 시점에 읽음)
 _tmp = tempfile.mkdtemp()
 os.environ["SECRET_KEY"] = "test-secret-key-for-pytest-only-0123456789"
 os.environ["DATABASE_URL"] = f"sqlite:///{_tmp}/test.db"
@@ -26,7 +26,7 @@ VALID = {
 }
 
 
-# 로그인이 필요한 화면을 흉내 내는 테스트용 주소 (진짜 /pots는 다른 담당이 만들어요).
+# 로그인 필요 화면을 흉내 내는 테스트용 주소 (실제 /pots는 다른 담당 구현)
 @app.get("/_protected")
 def _protected(user: User = Depends(require_login)):
     return {"nickname": user.nickname}
@@ -34,7 +34,7 @@ def _protected(user: User = Depends(require_login)):
 
 @pytest.fixture(autouse=True)
 def fresh_db():
-    """테스트마다 표를 새로 만들어서, 테스트끼리 서로 영향을 주지 않게 해요."""
+    """테스트마다 테이블을 새로 생성 (테스트 간 영향 차단)"""
     Base.metadata.drop_all(bind=engine)
     Base.metadata.create_all(bind=engine)
     yield
@@ -54,13 +54,13 @@ def db():
 
 
 def csrf_token(client: TestClient, path: str = "/login") -> str:
-    """화면(GET)을 열어서 폼에 숨겨진 CSRF 토큰을 꺼내 와요 (쿠키도 함께 저장돼요)."""
+    """화면(GET)을 열어 폼의 CSRF 토큰 추출 (쿠키도 함께 저장)"""
     html = client.get(path).text
     return re.search(r'name="csrf_token" value="([^"]+)"', html).group(1)
 
 
 def post_form(client: TestClient, path: str, data: dict, token_from: str | None = None, **kw):
-    """CSRF 토큰을 붙여서 폼을 POST해요."""
+    """CSRF 토큰을 붙여 폼 POST"""
     data = {**data, "csrf_token": csrf_token(client, token_from or path)}
     return client.post(path, data=data, follow_redirects=False, **kw)
 

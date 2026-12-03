@@ -1,0 +1,32 @@
+{# 팟 카드 (홈·검색 공통). 필요한 변수: pot, my_pot_ids, white_card (검색 화면은 흰 바탕) #}
+{% set joined = pot.id in my_pot_ids %}
+{% set inner = "bg-bg" if white_card else "bg-white" %}
+{# 진행률 아래 문구: 무료배달 기준이 있으면 그 기준까지, 없으면 최소주문까지 남은 금액 #}
+{% if pot.free_delivery_remaining %}
+  {% set goal_text = "무료배송까지 " ~ (pot.free_delivery_remaining|won) %}
+{% elif pot.remaining_amount %}
+  {% set goal_text = "최소주문까지 " ~ (pot.remaining_amount|won) %}
+{% else %}
+  {% set goal_text = "목표 금액 달성" %}
+{% endif %}
+<a class="flex flex-col gap-2 rounded-card px-4 py-3.5 text-ink no-underline {{ 'bg-white' if white_card else 'bg-bg' }}"
+   href="/pots/{{ pot.id }}">
+  <div class="flex items-center gap-1.5">
+    <span class="rounded-tag bg-accent-soft px-2.5 py-1 text-small font-medium text-ink">{{ pot.category }}</span>
+    <span class="rounded-tag px-2.5 py-1 text-small font-medium text-ink-sub {{ inner }}">{{ pot.site_name }}</span>
+    <span class="flex-1"></span>
+    <span class="text-small {{ 'font-semibold text-primary' if joined else 'text-ink-sub' }}">
+      {{ "참여 중 · " if joined }}{{ pot.deadline|deadline_text }}
+    </span>
+  </div>
+  <p class="text-lead font-bold">{{ pot.title }}</p>
+  <p class="text-small text-ink-sub">{{ "각자 주문" if pot.category == "배달" else "각자 담기" }} · 배송비 {{ pot.delivery_fee|won }} N빵</p>
+  <div class="h-2 overflow-hidden rounded-full {{ inner }}">
+    {# 채움 너비는 값마다 달라서 style로 지정 #}
+    <div class="h-2 rounded-full bg-accent" style="width: {{ pot.progress_percent }}%"></div>
+  </div>
+  <div class="flex justify-between text-small">
+    <span class="font-semibold text-primary">{{ pot.progress_percent }}% · {{ goal_text }}</span>
+    <span class="text-ink-sub">신청 {{ pot.applicant_count }}명</span>
+  </div>
+</a>

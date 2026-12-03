@@ -1,10 +1,10 @@
-"""여러 라우터가 같이 쓰는 의존성. 다른 기능(팟, 지갑 등)도 이걸 그대로 가져다 써요.
+"""여러 라우터 공통 로그인 검사 (팟, 지갑 등 다른 기능에서도 재사용)
 
-    # 화면(HTML)을 돌려주는 주소: 로그인 안 했으면 로그인 화면으로 보내요.
+    # 화면(HTML) 주소: 비로그인 시 로그인 화면으로 이동
     @router.get("/pots")
     def pots(user: User = Depends(require_login)): ...
 
-    # /api 아래 JSON 주소: 로그인 안 했으면 401과 오류 메시지(JSON)를 줘요.
+    # /api 아래 JSON 주소: 비로그인 시 401과 JSON 오류 메시지
     @router.get("/api/me")
     def me(user: User = Depends(require_login_api)): ...
 """
@@ -14,7 +14,7 @@ from fastapi import Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
-from app.database import get_db  # noqa: F401  (다른 곳에서 여기서 가져다 써도 돼요)
+from app.database import get_db  # noqa: F401  (다른 모듈에서 재사용)
 from app.models import User
 from app.services import session as session_service
 
@@ -25,12 +25,12 @@ class LoginRequired(Exception):
 
 
 def get_current_user(request: Request, db: Session = Depends(get_db)) -> User | None:
-    """로그인했으면 User, 아니면 None. (로그인 여부에 따라 화면만 다르게 할 때)"""
+    """로그인 시 User, 아니면 None (로그인 여부에 따라 화면만 다를 때 사용)"""
     return session_service.get_user_by_token(db, request.cookies.get(session_service.SESSION_COOKIE))
 
 
 def require_login(request: Request, user: User | None = Depends(get_current_user)) -> User:
-    """로그인이 꼭 필요한 곳. 아니면 로그인 화면으로 보내요."""
+    """로그인 필수. 아니면 로그인 화면으로 이동"""
     if user is None:
         next_url = ""
         if request.method == "GET":
@@ -45,7 +45,7 @@ def login_required_handler(request: Request, exc: LoginRequired) -> RedirectResp
 
 
 def require_login_api(user: User | None = Depends(get_current_user)) -> User:
-    """/api 아래 JSON 주소용. 화면 이동 대신 401을 돌려줘서 JavaScript가 처리하게 해요."""
+    """/api 아래 JSON용. 화면 이동 대신 401 응답 (JavaScript에서 처리)"""
     if user is None:
         raise HTTPException(status_code=401, detail="로그인이 필요해요")
     return user

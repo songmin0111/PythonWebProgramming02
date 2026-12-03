@@ -1,4 +1,4 @@
-"""DB 표(테이블) 정의: users, ledger, sessions, login_failures."""
+"""DB 테이블 정의: users, ledger, sessions, login_failures"""
 import enum
 from datetime import datetime, timezone
 
@@ -7,7 +7,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
 
-SIGNUP_BONUS = 100_000  # 가입 시 지급하는 포인트
+SIGNUP_BONUS = 100_000  # 가입 지급 포인트
 
 
 def _now() -> datetime:
@@ -15,7 +15,7 @@ def _now() -> datetime:
 
 
 class Dorm(str, enum.Enum):
-    """가입할 때 고르는 사는 곳."""
+    """가입 시 선택하는 사는 곳"""
 
     GAON_1 = "가온Ⅰ관"
     GAON_2 = "가온Ⅱ관"
@@ -23,7 +23,7 @@ class Dorm(str, enum.Enum):
 
 
 class LedgerType(str, enum.Enum):
-    """원장에 기록되는 포인트 변동 종류."""
+    """원장에 기록하는 포인트 변동 종류"""
 
     SIGNUP = "SIGNUP"  # 가입 지급
     CHARGE = "CHARGE"  # 충전
@@ -34,13 +34,13 @@ class LedgerType(str, enum.Enum):
 
 class User(Base):
     __tablename__ = "users"
-    # DB 차원에서도 잔액이 음수가 되지 못하게 막아요 (코드 버그가 있어도 한 번 더 방어).
+    # 잔액 음수 방지 (DB 차원의 추가 방어)
     __table_args__ = (CheckConstraint("balance >= 0", name="ck_users_balance_nonnegative"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    # 학교 이메일이 곧 로그인 아이디예요. 소문자로 정리해서 저장하고 중복 가입은 막아요.
+    # 학교 이메일 = 로그인 아이디 (소문자로 저장, 중복 가입 불가)
     school_email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
-    password_hash: Mapped[str] = mapped_column(String(255))  # 비밀번호 원문은 저장하지 않아요
+    password_hash: Mapped[str] = mapped_column(String(255))  # 비밀번호 원문 저장 금지
     nickname: Mapped[str] = mapped_column(String(30))
     dorm: Mapped[str] = mapped_column(String(20))  # Dorm 값 중 하나
     balance: Mapped[int] = mapped_column(Integer, default=SIGNUP_BONUS)
@@ -50,7 +50,7 @@ class User(Base):
 
 
 class LedgerEntry(Base):
-    """포인트가 오간 기록(원장). 한 번 쓴 기록은 고치지 않고 쌓기만 해요."""
+    """포인트 이동 기록(원장). 수정 없이 추가만 허용"""
 
     __tablename__ = "ledger"
 
@@ -68,13 +68,13 @@ class LedgerEntry(Base):
 @event.listens_for(LedgerEntry, "before_update")
 @event.listens_for(LedgerEntry, "before_delete")
 def _ledger_is_append_only(mapper, connection, target):
-    """원장은 수정·삭제할 수 없어요. 잘못되면 반대 방향 기록을 새로 쌓아요."""
+    """원장 수정·삭제 금지 (정정은 반대 방향 기록 추가)"""
     raise RuntimeError("원장은 수정하거나 삭제할 수 없어요.")
 
 
 class UserSession(Base):
-    """로그인 세션. 쿠키에는 무작위 토큰만 주고, DB에는 그 토큰의 해시만 저장해요.
-    DB가 새도 세션 토큰을 알 수 없고, 로그아웃하면 행을 지워서 서버에서 바로 무효가 돼요."""
+    """로그인 세션. 쿠키에는 무작위 토큰, DB에는 토큰 해시만 저장
+    (DB 유출 시에도 토큰 보호, 로그아웃 시 행 삭제로 즉시 무효)"""
 
     __tablename__ = "sessions"
 
@@ -86,7 +86,7 @@ class UserSession(Base):
 
 
 class LoginFailure(Base):
-    """로그인 실패 기록. 짧은 시간에 너무 많이 틀리면 잠깐 막는 데 써요."""
+    """로그인 실패 기록 (단시간 반복 실패 시 로그인 제한에 사용)"""
 
     __tablename__ = "login_failures"
 

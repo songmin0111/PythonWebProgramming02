@@ -1,7 +1,7 @@
-// /api 아래 JSON 주소를 부르는 공통 함수.
-// - 같은 주소라서 로그인 쿠키가 자동으로 같이 가요.
-// - GET이 아니면 화면의 CSRF 토큰을 X-CSRF-Token 헤더에 넣어 줘요.
-// - 실패하면 서버가 준 한국어 오류 문구(detail)를 담아 Error를 던져요.
+// /api 아래 JSON 주소 호출 공통 함수
+// - 로그인 쿠키 자동 전송
+// - GET 외 요청은 X-CSRF-Token 헤더에 화면의 CSRF 토큰 포함
+// - 실패 시 서버의 한국어 오류 문구(detail)를 담은 Error 발생
 // 사용 예: const me = await dukpotApi("/api/me");
 //          await dukpotApi("/api/pots/3/requests/7/accept", { method: "POST" });
 async function dukpotApi(path, { method = "GET", body } = {}) {
@@ -27,8 +27,7 @@ async function dukpotApi(path, { method = "GET", body } = {}) {
 }
 window.dukpotApi = dukpotApi;
 
-// 비밀번호 눈 버튼: 누르면 입력한 비밀번호를 보여주거나 다시 숨겨요.
-// (화면에서만 바뀌고, 서버로 보내는 값은 그대로예요.)
+// 비밀번호 보기 버튼: 표시/숨김 전환 (화면만 변경, 전송 값은 동일)
 document.querySelectorAll("[data-toggle-password]").forEach((button) => {
   const input = document.getElementById(button.dataset.togglePassword);
   if (!input) return;
@@ -40,7 +39,7 @@ document.querySelectorAll("[data-toggle-password]").forEach((button) => {
   });
 });
 
-// 폼을 보내기 직전에는 항상 다시 숨겨요 (뒤로 가기 했을 때 비밀번호가 보이지 않게).
+// 폼 전송 직전에 비밀번호 숨김 (뒤로 가기 시 노출 방지)
 document.querySelectorAll("form").forEach((form) => {
   form.addEventListener("submit", () => {
     form.querySelectorAll("[data-toggle-password]").forEach((button) => {
