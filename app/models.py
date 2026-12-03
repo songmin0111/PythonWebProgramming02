@@ -134,14 +134,17 @@ class Pot(Base):
     pickup_place: Mapped[str] = mapped_column(String(100))
     deadline: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)  # (※ index=True는 선택)
     status: Mapped[str] = mapped_column(String(20), default=PotStatus.RECRUITING.value, index=True)  # 기본값 RECRUITING
+    recruited_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    ordered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    arrived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_now, onupdate=_now
     )
 
     # 파이썬 코드에서 pot.host.nickname 형태로 총대 정보를 바로 꺼내기 위한 관계 설정 (지워도 DB 테이블은 정상 생성됨)
-    host: Mapped[User] = relationship(back_populates="hosted_pots")
-
+    host: Mapped[User] = relationship()
+    
 class ParticipationStatus(str, enum.Enum):
     """팟 참여 신청 상태"""
 
