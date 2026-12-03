@@ -4,9 +4,9 @@ services:
     ports:
       - "8000:8000"
     env_file:
-      - .env            # SECRET_KEY 등 비밀 값은 이미지에 넣지 않고 실행할 때만 주입해요
+      - .env            # SECRET_KEY 등 비밀 값은 실행 시에만 주입 (이미지 제외)
     environment:
-      DATABASE_URL: sqlite:////data/dukpot.db   # 컨테이너 안 DB 위치 (아래 볼륨에 저장)
+      DATABASE_URL: sqlite:////data/dukpot.db   # 컨테이너 내 DB 위치 (아래 볼륨에 저장)
     volumes:
       - dukpot-data:/data
 

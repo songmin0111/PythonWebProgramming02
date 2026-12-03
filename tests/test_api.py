@@ -32,7 +32,7 @@ def test_me_returns_my_info_without_password(client):
 
 
 def test_header_csrf_missing_is_403(client):
-    csrf_token(client)  # CSRF 쿠키만 받아 둬요
+    csrf_token(client)  # CSRF 쿠키만 확보
     res = client.post("/api/_echo")
     assert res.status_code == 403
 

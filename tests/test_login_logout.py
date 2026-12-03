@@ -55,7 +55,7 @@ def test_login_reissues_session_token(client, registered, db):
     login(client)
     second = client.cookies.get("dukpot_session")
     assert first != second
-    assert db.query(UserSession).count() == 1  # 이전 세션은 지워져요
+    assert db.query(UserSession).count() == 1  # 이전 세션 삭제
 
 
 def test_login_without_csrf_forbidden(client, registered):
@@ -71,7 +71,7 @@ def test_logout_deletes_session_and_cookie(client, registered, db):
     assert db.query(UserSession).count() == 0
     assert client.cookies.get("dukpot_session") is None
 
-    # 예전 쿠키를 그대로 다시 써도 이미 무효여야 해요
+    # 이전 쿠키를 다시 써도 무효여야 함
     client.cookies.set("dukpot_session", old_token)
     assert client.get("/_protected", follow_redirects=False).status_code == 303
 

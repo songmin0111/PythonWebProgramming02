@@ -1,18 +1,16 @@
-/* 덕팟 Tailwind 입력 파일.
-   이 파일을 Tailwind CLI가 읽어서 app/static/dist/app.css 를 만들어요 (직접 고치는 건 이 파일이에요).
-   만들어진 app.css는 git에 올리지 않고, Docker 빌드 때마다 새로 만들어요. */
+/* 덕팟 Tailwind 입력 파일
+   - Tailwind CLI가 읽어 app/static/dist/app.css 생성 (직접 수정하는 파일은 이 파일)
+   - 생성된 CSS는 git 제외, Docker 빌드 때 재생성 */
 @import "tailwindcss";
 
-/* 클래스 이름을 찾을 곳: Jinja 템플릿과 JS. 여기 있는 클래스만 CSS에 들어가요. */
+/* 클래스 탐색 대상: Jinja 템플릿, JS */
 @source "../templates";
 @source "../static/app.js";
 
 /* ---------- 디자인 토큰 (Figma 변수) ----------
-   여기 적은 이름이 그대로 클래스가 돼요.
-   예) --color-primary → bg-primary, text-primary, border-primary
-       --radius-input  → rounded-input
-       --text-title    → text-title (글자 크기 + 줄 높이)
-   간격(padding, gap 등)은 Tailwind 기본 4px 단위를 그대로 써요. Figma도 4px 격자라 p-6 = 24px, gap-4 = 16px 처럼 맞아떨어져요. */
+   토큰 이름이 곧 클래스 이름
+   예) --color-primary → bg-primary, text-primary / --radius-input → rounded-input
+   간격은 Tailwind 기본 4px 단위 (p-6 = 24px, gap-4 = 16px) */
 @theme {
   /* 색 */
   --color-primary: #9b1d4f;
@@ -22,10 +20,10 @@
   --color-bg: #f8f5f6;
   --color-accent-soft: #fff4d1;
 
-  /* 글꼴: Pretendard (base.html에서 CDN으로 불러와요) */
+  /* 글꼴: Pretendard (base.html에서 CDN 로드) */
   --font-sans: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
 
-  /* 글자 크기 (Figma 텍스트 스타일). 줄 높이는 모두 1.4 */
+  /* 글자 크기 (Figma 텍스트 스타일), 줄 높이 1.4 통일 */
   --text-caption: 13px;      /* 라벨, 오류, 칩 */
   --text-caption--line-height: 1.4;
   --text-body-sm: 14px;      /* 작은 링크 */
@@ -48,7 +46,7 @@
   --radius-button: 16px;
   --radius-card: 16px;
 
-  /* 화면 폭: 모바일(390px) 기준 → max-w-mobile */
+  /* 화면 폭: 모바일 390px 기준 (max-w-mobile) */
   --container-mobile: 390px;
 }
 
@@ -59,15 +57,14 @@
   }
 }
 
-/* ---------- 여러 화면에서 반복되는 부품 ----------
-   입력 칸·버튼처럼 똑같은 클래스 묶음이 화면마다 반복되는 것만 여기 모아요.
-   화면 배치(여백, 정렬 등)는 템플릿에 Tailwind 클래스로 바로 적어요. */
+/* ---------- 공통 부품 ----------
+   여러 화면에서 반복되는 클래스 묶음만 정의, 화면 배치는 템플릿에 직접 작성 */
 @layer components {
   /* 라벨 + 입력 칸 묶음 */
   .field { @apply flex w-full flex-col gap-2; }
   .field-label { @apply text-caption font-semibold text-ink; }
 
-  /* 입력 칸 (높이 50px). 오류일 때는 .invalid 를 같이 붙여요 */
+  /* 입력 칸 (높이 50px), 오류 시 .invalid 추가 */
   .input {
     @apply h-12.5 w-full rounded-input border border-line bg-white px-4 text-body text-ink outline-none;
     @apply placeholder:text-ink-sub focus:border-primary;
@@ -77,16 +74,16 @@
   /* 오류 문구 */
   .error-text { @apply text-caption font-semibold text-primary; }
 
-  /* 기본 버튼 (높이 54px, 꽉 찬 폭) */
+  /* 기본 버튼 (높이 54px, 전체 폭) */
   .btn-primary {
     @apply h-13.5 w-full cursor-pointer rounded-button border-0 bg-primary text-lead font-bold text-white;
     @apply focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-ink;
   }
 
-  /* 글자만 있는 버튼 (로그아웃 등) */
+  /* 텍스트 버튼 (로그아웃 등) */
   .btn-link { @apply cursor-pointer border-0 bg-transparent p-0 text-body-sm font-semibold text-primary; }
 
-  /* 선택 칩 (라디오). <label class="chip"><input type="radio" class="sr-only"><span>…</span></label> */
+  /* 선택 칩 (라디오 구조: label.chip > input.sr-only + span) */
   .chip > span {
     @apply inline-block cursor-pointer rounded-full border border-line bg-white px-3.5 py-2 text-caption font-semibold text-ink-sub;
   }

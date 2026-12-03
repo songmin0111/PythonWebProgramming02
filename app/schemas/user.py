@@ -1,9 +1,9 @@
-"""회원 정보를 JSON으로 돌려줄 때 쓰는 모양. 비밀번호 해시처럼 밖에 나가면 안 되는 칸은 아예 넣지 않아요."""
+"""회원 정보 JSON 응답 형식 (비밀번호 해시 등 노출 금지 항목 제외)"""
 from pydantic import BaseModel, ConfigDict, Field
 
 
 class MeResponse(BaseModel):
-    model_config = ConfigDict(from_attributes=True)  # SQLAlchemy User 객체를 바로 넣을 수 있게 해요
+    model_config = ConfigDict(from_attributes=True)  # SQLAlchemy User 객체 직접 변환 허용
 
     id: int = Field(description="회원 번호")
     school_email: str = Field(description="학교 이메일 (로그인 아이디)")

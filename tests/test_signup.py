@@ -14,7 +14,7 @@ def test_signup_success_gives_points_and_ledger(client, db):
     assert user.password_hash != VALID["password"]  # 원문 저장 금지
     assert user.password_hash.startswith("$argon2")
 
-    entry = db.query(LedgerEntry).one()  # 가입 지급이 원장에 같이 기록돼야 해요
+    entry = db.query(LedgerEntry).one()  # 가입 지급이 원장에 함께 기록되어야 함
     assert entry.user_id == user.id
     assert entry.type == LedgerType.SIGNUP
     assert entry.amount == 100_000 and entry.balance_after == 100_000
@@ -37,7 +37,7 @@ def test_duplicate_email_rejected_even_with_different_case(client, db):
     assert r.status_code == 400
     assert "이미 가입된 이메일이에요" in r.text
     assert db.query(User).count() == 1
-    assert db.query(LedgerEntry).count() == 1  # 실패한 가입은 포인트도 안 줘요
+    assert db.query(LedgerEntry).count() == 1  # 실패한 가입은 포인트 미지급
 
 
 @pytest.mark.parametrize(
@@ -128,7 +128,7 @@ def test_csrf_token_from_another_browser_is_rejected(client, db):
 
 
 def test_signup_is_atomic_when_ledger_write_fails(client, db, monkeypatch):
-    """원장 기록이 실패하면 가입도 통째로 취소돼야 해요."""
+    """원장 기록 실패 시 가입도 전체 취소"""
     from app.services import auth as auth_service
 
     def boom(*args, **kwargs):

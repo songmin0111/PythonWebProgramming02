@@ -68,7 +68,7 @@ def signup(
     dorm: str = Form("", description="사는 곳: 가온Ⅰ관 · 가온Ⅱ관 · 국제기숙사"),
     db: Session = Depends(get_db),
 ):
-    # 비밀번호는 다시 화면에 채워 넣지 않아요 (values에서 제외).
+    # 비밀번호는 화면에 다시 채우지 않음 (values에서 제외)
     values = {"school_email": school_email, "nickname": nickname, "dorm": dorm}
     try:
         data = SignupForm(
@@ -79,7 +79,7 @@ def signup(
             dorm=dorm,
         )
     except ValidationError as e:
-        # 필드별 오류. 여러 필드를 가로지르는 검사(model_validator)는 loc이 비어 있어요.
+        # 필드별 오류 (여러 필드에 걸친 model_validator 검사는 loc이 비어 있음)
         errors = {}
         for err in e.errors():
             errors[err["loc"][0] if err["loc"] else "password"] = _msg(err)
@@ -130,7 +130,7 @@ def login(
     ip = _client_ip(request)
     next_url = safe_next(next, "")
 
-    # 너무 많이 틀렸으면 비밀번호 검사 전에 막아요 (없는 이메일에도 똑같이 적용).
+    # 실패 횟수 초과 시 비밀번호 검사 전에 차단 (없는 이메일에도 동일 적용)
     if login_throttle.is_locked(db, email, ip):
         return _login_page(request, 429, LOCKED_ERROR, school_email, next_url)
 
@@ -140,7 +140,7 @@ def login(
         return _login_page(request, 401, LOGIN_ERROR, school_email, next_url)
 
     login_throttle.clear(db, email, ip)
-    # 세션 재발급: 요청에 딸려 온 예전 세션은 지우고 새 토큰을 발급해요 (세션 고정 공격 방지).
+    # 세션 재발급: 기존 세션 삭제 후 새 토큰 발급 (세션 고정 공격 방지)
     session_service.delete_session(db, request.cookies.get(session_service.SESSION_COOKIE))
     token = session_service.create_session(db, user)
 
@@ -149,8 +149,8 @@ def login(
         session_service.SESSION_COOKIE,
         token,
         max_age=int(session_service.SESSION_TTL.total_seconds()),
-        httponly=True,  # JavaScript가 쿠키를 못 읽어서 XSS로 훔치기 어려워요
-        samesite="lax",  # 다른 사이트에서 보낸 POST에는 쿠키를 안 실어요
+        httponly=True,  # JavaScript 접근 차단 (XSS 탈취 방지)
+        samesite="lax",  # 타 사이트 POST에는 쿠키 미전송
         secure=get_settings().cookie_secure,  # 배포(HTTPS)에서는 True
         path="/",
     )

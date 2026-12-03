@@ -1,4 +1,4 @@
-"""회원가입 입력 검증. 서버가 직접 검사해서 화면(JS)만 믿지 않아요."""
+"""회원가입 입력 검증 (화면 JS 검사와 별개로 서버에서 직접 검증)"""
 import re
 
 from pydantic import BaseModel, ValidationInfo, field_validator, model_validator
@@ -6,10 +6,10 @@ from pydantic import BaseModel, ValidationInfo, field_validator, model_validator
 from app.core.common_passwords import COMMON_PASSWORDS
 from app.models import Dorm
 
-# 학교 이메일은 형식만 검사해요 (실제 도메인·소유 확인은 하지 않아요).
+# 학교 이메일은 형식만 검사 (도메인·소유 확인 없음)
 _EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$")
 
-PASSWORD_MIN, PASSWORD_MAX = 8, 128  # 최대 길이: 너무 긴 입력으로 서버를 느리게 하는 공격 방지
+PASSWORD_MIN, PASSWORD_MAX = 8, 128  # 최대 길이 제한 (과도한 입력으로 인한 서버 부하 방지)
 
 
 class SignupForm(BaseModel):
@@ -22,7 +22,7 @@ class SignupForm(BaseModel):
     @field_validator("school_email")
     @classmethod
     def _email(cls, v: str) -> str:
-        v = v.strip().lower()  # 대소문자만 다른 중복 가입을 막으려고 소문자로 통일
+        v = v.strip().lower()  # 대소문자만 다른 중복 가입 방지를 위해 소문자로 통일
         if len(v) > 255 or not _EMAIL_RE.match(v):
             raise ValueError("올바른 이메일 형식이 아니에요")
         return v
@@ -43,7 +43,7 @@ class SignupForm(BaseModel):
     @field_validator("password_confirm")
     @classmethod
     def _password_confirm(cls, v: str, info: ValidationInfo) -> str:
-        # password가 먼저 검사를 통과했을 때만 비교해요 (실패했으면 그 오류가 먼저 보여요).
+        # password 검사를 통과한 경우에만 비교 (실패 시 해당 오류 우선 표시)
         password = info.data.get("password")
         if password is not None and v != password:
             raise ValueError("비밀번호가 일치하지 않아요")
@@ -66,7 +66,7 @@ class SignupForm(BaseModel):
 
     @model_validator(mode="after")
     def _password_not_email(self):
-        # 이메일 아이디(@ 앞부분)가 비밀번호에 그대로 들어가면 추측하기 쉬워요.
+        # 이메일 아이디(@ 앞부분)가 비밀번호에 포함되면 추측이 쉬움
         local = self.school_email.split("@")[0]
         if len(local) >= 4 and local in self.password.lower():
             raise ValueError("비밀번호에 이메일 아이디를 넣을 수 없어요")
