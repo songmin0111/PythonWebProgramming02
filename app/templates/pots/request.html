@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}신청 확인 · 덕팟{% endblock %}
+{% block content %}
+{# 16 신청 확인 (수락·거절). 수락·거절 버튼은 같은 폼의 formaction으로 구분 #}
+{% from "_macros.html" import row %}
+
+{% with title="신청 확인", back_url="/pots/" ~ pot.id ~ "/requests" %}{% include "_page_header.html" %}{% endwith %}
+
+<form class="flex flex-1 flex-col" method="post">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <div class="flex flex-1 flex-col gap-4 px-6 pt-3 pb-2">
+    <h1 class="text-large font-bold text-ink">{{ participation.user.nickname }}님의 신청</h1>
+    <p class="text-small text-ink-sub">{{ participation.user.dorm }} · 정산 완료 {{ participation.user.settled_host_count }}회</p>
+
+    <div class="summary-box">
+      {% for item in participation.items %}
+      <div class="summary-row">
+        <span class="text-ink-sub">{{ item.name }} {{ item.qty }}개</span>
+        <span class="font-medium text-ink">{{ (item.price * item.qty)|won }}</span>
+      </div>
+      {% endfor %}
+      {% if participation.request_note %}{{ row("요청사항", participation.request_note) }}{% endif %}
+      {% if participation.link %}
+      <div class="summary-row">
+        <span class="text-ink-sub">상품 링크</span>
+        <a class="max-w-48 truncate font-medium text-primary" href="{{ participation.link }}" target="_blank" rel="noopener noreferrer">{{ participation.link }}</a>
+      </div>
+      {% endif %}
+      {{ row("주문 합계", participation.item_total|won) }}
+      {{ row("보관 포인트", participation.held_amount|points, "primary") }}
+    </div>
+    <p class="text-small text-ink-sub">배달앱 메뉴 가격과 맞는지 확인하고 수락 여부를 골라 주세요.</p>
+
+    <p class="form-label">거절 사유 (거절할 때만)</p>
+    <div class="flex flex-wrap gap-2" role="radiogroup" aria-label="거절 사유">
+      {% for reason in reject_reasons %}
+      <label class="radio-chip">
+        <input class="sr-only" type="radio" name="reason" value="{{ reason }}">
+        <span>{{ reason }}</span>
+      </label>
+      {% endfor %}
+    </div>
+    <p class="text-small text-ink-mute">
+      수락하면 확정 합계가 {{ total_if_accepted|won }}이 돼요.{% if total_if_accepted >= pot.goal_amount %} 최소주문을 채워요.{% endif %} 거절하면 보관 포인트가 바로 환불돼요.
+    </p>
+  </div>
+
+  <div class="flex flex-col gap-2 px-6 py-3.5">
+    <button class="cta" type="submit" formaction="/pots/{{ pot.id }}/requests/{{ participation.id }}/accept">수락하기</button>
+    <button class="cta-outline cursor-pointer" type="submit" formaction="/pots/{{ pot.id }}/requests/{{ participation.id }}/reject">거절하고 환불</button>
+  </div>
+</form>
+{% endblock %}

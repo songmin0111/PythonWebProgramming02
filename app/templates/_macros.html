@@ -14,3 +14,12 @@
   <input type="hidden" name="item_qty" value="1">
 </div>
 {% endmacro %}
+
+{# 진행 단계 한 줄. state: "done" / "current" / "todo" #}
+{% macro step(no, label, state, right="") %}
+<div class="flex items-center gap-3">
+  <span class="flex size-6 shrink-0 items-center justify-center rounded-full text-small font-bold {{ 'bg-primary text-white' if state == 'done' else 'bg-accent text-ink' if state == 'current' else 'bg-line text-ink' }}">{{ '✓' if state == 'done' else no }}</span>
+  <span class="min-w-0 flex-1 text-body-sm {{ 'font-bold text-ink' if state == 'current' else 'font-medium text-ink' if state == 'done' else 'font-medium text-ink-mute' }}">{{ label }}</span>
+  <span class="text-caption font-semibold {{ 'text-primary' if state == 'current' else 'text-ink-sub' }}">{{ right }}</span>
+</div>
+{% endmacro %}
