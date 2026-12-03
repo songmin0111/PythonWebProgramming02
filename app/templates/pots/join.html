@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% block title %}{{ "잔액 부족" if shortage > 0 else "참여 신청" }} · 덕팟{% endblock %}
+{% block content %}
+{# 08 참여 신청 · 내 주문 입력 / 10 잔액 부족 (shortage > 0)
+   변수: pot, values(items, request_note, link), errors, editing, shortage. 합계와 보관 포인트는 app.js가 입력 중에 갱신 #}
+{% from "_macros.html" import row, item_row %}
+{% set form_url = "/pots/" ~ pot.id ~ ("/join/edit" if editing else "/join") %}
+
+{% if shortage > 0 %}
+{# 10 잔액 부족: 사용 가능 = user.balance, 필요 = 사용 가능 + 부족 #}
+{% set available = user.balance %}
+{% set required = available + shortage %}
+
+{% with title="참여 신청", back_url=form_url %}{% include "_page_header.html" %}{% endwith %}
+
+<section class="flex flex-1 flex-col gap-4 px-6 pt-3 pb-2">
+  <div class="flex flex-col gap-1 rounded-card bg-primary-soft p-4">
+    <p class="text-body font-bold text-primary">잔액이 부족해요</p>
+    <p class="text-caption text-ink">사용 가능 {{ available|points }} · 보관에 {{ required|points }}가 필요해요</p>
+  </div>
+
+  <p class="text-body font-semibold text-ink">내 주문</p>
+  {% for item in values.get("items") or [] %}
+  {% set qty = item.qty or 1 %}
+  <div class="flex items-center gap-3 rounded-tag bg-bg p-3">
+    <div class="flex min-w-0 flex-1 flex-col gap-0.5">
+      <p class="text-body font-semibold text-ink">{{ item.name }}</p>
+      <p class="text-small text-ink-sub">{{ qty }}개</p>
+    </div>
+    <p class="text-body-sm font-bold text-ink">{{ (item.price * qty)|won }}</p>
+  </div>
+  {% endfor %}
+
+  <div class="summary-box">
+    {{ row("필요한 포인트", required|points) }}
+    {{ row("사용 가능", available|points) }}
+    {{ row("부족", shortage|points, "primary") }}
+  </div>
+  <p class="text-small text-ink-mute">가상 포인트는 지갑에서 바로 충전할 수 있어요.</p>
+</section>
+
+<div class="flex flex-col gap-2 px-6 py-3.5">
+  <a class="cta" href="/wallet/charge">포인트 충전하러 가기</a>
+  <a class="cta-outline" href="{{ form_url }}">돌아가기</a>
+</div>
+
+{% else %}
+{# 08 참여 신청 · 내 주문 입력 #}
+{% with title="참여 신청", back_url="/pots/" ~ pot.id %}{% include "_page_header.html" %}{% endwith %}
+
+<form class="flex flex-1 flex-col" method="post" action="{{ form_url }}" enctype="multipart/form-data" novalidate
+      data-join-form data-delivery-fee="{{ pot.delivery_fee }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <div class="flex flex-1 flex-col gap-4 px-6 pt-3 pb-2">
+    <p class="text-small text-ink-sub">{{ pot.title }} · 총대 {{ pot.host.nickname }}</p>
+
+    <p class="text-body font-semibold text-ink">내 주문</p>
+    <div class="flex flex-col gap-2" id="item-rows">
+      {% for item in (values.get("items") or [{}]) %}
+        {{ item_row(item.get("name", ""), item.get("price", "")) }}
+      {% endfor %}
+    </div>
+    {% if errors.get("items") %}<p class="error-text">{{ errors["items"] }}</p>{% endif %}
+    <template id="item-row-template">{{ item_row() }}</template>
+    <button class="btn-link w-fit text-body-sm" type="button" data-add-item>+ 메뉴 추가</button>
+
+    <div class="flex flex-col gap-2">
+      <label class="form-label" for="request_note">요청사항 (선택)</label>
+      <input class="input-compact" id="request_note" name="request_note" value="{{ values.get('request_note') or '' }}" maxlength="100" placeholder="예: 맵기 2단계">
+    </div>
+    <div class="flex flex-col gap-2">
+      <label class="form-label" for="link">상품 링크 (선택)</label>
+      <input class="input-compact {{ 'invalid' if errors.get('link') }}" id="link" name="link" value="{{ values.get('link') or '' }}" placeholder="예: https://coupang.com/…">
+      {% if errors.get("link") %}<p class="error-text">{{ errors["link"] }}</p>{% endif %}
+    </div>
+    <label class="flex size-18 cursor-pointer flex-col items-center justify-center rounded-search border-[1.5px] border-dashed border-line text-caption font-medium text-ink-mute">
+      <span>+ 사진</span>
+      <input class="sr-only" type="file" name="photo" accept="image/*">
+    </label>
+
+    <div class="summary-box bg-primary-soft">
+      <div class="summary-row"><span class="text-ink-sub">내 주문 합계</span><span class="font-medium text-ink" data-join-total>0원</span></div>
+      <div class="summary-row"><span class="text-ink-sub">배송비 (최대)</span><span class="font-medium text-ink">{{ pot.delivery_fee|won }}</span></div>
+      <div class="summary-row"><span class="text-ink-sub">보관 포인트</span><span class="font-bold text-primary" data-join-deposit>0P</span></div>
+    </div>
+    <p class="text-small text-ink-mute">총대가 확인하고 수락하면 확정돼요. 배송비는 확정 인원으로 N빵한 만큼만 쓰고, 남은 포인트는 돌려받아요.</p>
+  </div>
+
+  <div class="px-6 py-3.5">
+    <button class="cta" type="submit"><span data-join-deposit>0P</span> 보관하고 신청하기</button>
+  </div>
+</form>
+{% endif %}
+{% endblock %}

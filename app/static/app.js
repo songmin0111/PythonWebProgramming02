@@ -77,3 +77,24 @@ document.querySelectorAll("[data-add-item]").forEach((button) => {
     rows.append(template.content.cloneNode(true));
   });
 });
+
+// 참여 신청: 내 주문 합계와 보관 포인트(합계 + 배송비) 표시, 입력할 때마다 갱신
+// - 메뉴 줄 추가는 위 [data-add-item] 처리 공유, 이벤트 위임이라 추가된 줄도 반영
+document.querySelectorAll("form[data-join-form]").forEach((form) => {
+  const deliveryFee = Number(form.dataset.deliveryFee) || 0;
+  const update = () => {
+    let total = 0;
+    form.querySelectorAll('input[name="item_price"]').forEach((input) => {
+      const price = Number(input.value);
+      if (Number.isFinite(price) && price > 0) total += Math.floor(price);
+    });
+    form.querySelectorAll("[data-join-total]").forEach((el) => {
+      el.textContent = `${total.toLocaleString("ko-KR")}원`;
+    });
+    form.querySelectorAll("[data-join-deposit]").forEach((el) => {
+      el.textContent = `${(total + deliveryFee).toLocaleString("ko-KR")}P`;
+    });
+  };
+  form.addEventListener("input", update);
+  update();
+});
