@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}내 신청 · 덕팟{% endblock %}
+{% block content %}
+{# 09 수락 대기 / 11 수락됨 / 12 거절됨: my_participation.status로 분기 #}
+{% from "_macros.html" import row %}
+{% set status = my_participation.status %}
+
+<section class="flex flex-1 flex-col items-center justify-center gap-4 px-6 pt-3 pb-2">
+  {% if status == "ACCEPTED" %}
+    <div class="status-icon bg-success-soft text-success">✓</div>
+    <h1 class="text-large font-bold text-ink">수락됐어요!</h1>
+    <p class="text-body-sm text-ink-sub">{{ pot.host.nickname }}님이 내 주문을 확인했어요</p>
+    <div class="summary-box w-full">
+      {{ row("확정 주문", my_participation.item_total|won) }}
+      {{ row("배송비", (pot.delivery_fee|won) ~ " ÷ 확정 인원") }}
+      {{ row("보관 중", my_participation.deposit|points, "primary") }}
+    </div>
+    <div class="flex gap-1.5">
+      <span class="rounded-tag bg-success-soft px-2.5 py-1 text-small font-medium text-success">수락</span>
+      {% for step in ["주문", "도착", "수령 확인"] %}
+      <span class="rounded-tag bg-bg px-2.5 py-1 text-small font-medium text-ink-mute">{{ step }}</span>
+      {% endfor %}
+    </div>
+    <p class="w-full text-small text-ink-mute">수락 후에는 주문 내용을 바꾸거나 취소할 수 없어요. 마감까지 목표 금액이 안 차면 자동으로 환불돼요.</p>
+
+  {% elif status == "REJECTED" %}
+    <div class="status-icon bg-bg text-ink-sub">✕</div>
+    <h1 class="text-large font-bold text-ink">신청이 거절됐어요</h1>
+    <p class="text-body-sm text-ink-sub">총대 {{ pot.host.nickname }}님{% if my_participation.reject_reason %} · 사유: {{ my_participation.reject_reason }}{% endif %}</p>
+    <div class="summary-box w-full">
+      {{ row("보관했던 포인트", my_participation.deposit|points) }}
+      {{ row("환불", "+" ~ (my_participation.deposit|points), "success") }}
+      {{ row("환불 후 사용 가능", available|points) }}
+    </div>
+    <p class="w-full text-small text-ink-mute">포인트는 바로 돌려드렸어요. 가격을 맞춰서 다시 신청할 수 있어요.</p>
+
+  {% else %}
+    <div class="status-icon bg-accent-soft text-ink">…</div>
+    <h1 class="text-large font-bold text-ink">신청했어요</h1>
+    <p class="text-body-sm text-ink-sub">총대가 확인하면 확정돼요</p>
+    <div class="summary-box w-full">
+      {{ row("내 주문", my_participation.items|map(attribute="name")|join(" · ")) }}
+      {{ row("주문 합계", my_participation.item_total|won) }}
+      {{ row("보관 포인트", my_participation.deposit|points, "primary") }}
+      <div class="summary-row">
+        <span class="text-ink-sub">상태</span>
+        <span class="rounded-tag bg-accent-soft px-2.5 py-1 text-small font-medium text-ink">수락 대기</span>
+      </div>
+    </div>
+    <p class="w-full text-small text-ink-mute">수락 전에는 주문 내용을 수정하거나 취소할 수 있어요.</p>
+  {% endif %}
+</section>
+
+<div class="flex flex-col gap-2 px-6 py-3.5">
+  {% if status == "ACCEPTED" %}
+  <a class="cta" href="/pots/{{ pot.id }}/progress">진행 상황 보기</a>
+  <a class="cta-outline" href="/pots">홈으로</a>
+  {% elif status == "REJECTED" %}
+  <a class="cta" href="/pots/{{ pot.id }}/join">다시 신청하기</a>
+  <a class="cta-outline" href="/pots">다른 팟 보기</a>
+  {% else %}
+  <a class="cta" href="/pots">홈으로</a>
+  <a class="cta-outline" href="/pots/{{ pot.id }}/joined/cancel">신청 내용 수정 · 취소</a>
+  {% endif %}
+</div>
+{% endblock %}
