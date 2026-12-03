@@ -1,0 +1,164 @@
+{% extends "base.html" %}
+{% block title %}내 팟 관리 · 덕팟{% endblock %}
+{% block content %}
+{# 15 신청 관리 · 17 주문하기(RECRUITING) / 18 도착 알리기(ORDERED) / 19 수령 확인 대기(ARRIVED) #}
+{% from "_macros.html" import row, step %}
+{% set members = pot.accepted|rejectattr("is_host")|list %}
+
+{% with title="내 팟 관리", back_url="/pots/" ~ pot.id %}{% include "_page_header.html" %}{% endwith %}
+
+{% if pot.status == "RECRUITING" and can_order %}
+{# 17 주문하기: 목표 금액을 채운 뒤 #}
+<section class="flex flex-1 flex-col gap-4 px-6 pt-3 pb-2">
+  <h1 class="text-large font-bold text-ink">목표 금액을 채웠어요!</h1>
+  <p class="text-caption text-ink-sub">확정 {{ pot.accepted|length }}명 · 배달앱에서 주문해 주세요</p>
+  <div class="summary-box bg-accent-soft">
+    {{ row("확정 주문 합계", pot.accepted_total|won) }}
+    {{ row("배송비", pot.actual_delivery_fee|won) }}
+    {{ row("배달앱 결제 금액", (pot.accepted_total + pot.actual_delivery_fee)|won, "primary") }}
+    {{ row("인당 배송비", (pot.fee_per_person|won) ~ " (" ~ (pot.accepted|length) ~ "명)") }}
+  </div>
+
+  <h2 class="text-body font-semibold text-ink">참여자에게 받을 금액</h2>
+  {% for p in members %}
+  <div class="flex items-center gap-3 rounded-tag bg-bg p-3">
+    <div class="flex min-w-0 flex-1 flex-col gap-0.5">
+      <p class="text-body font-semibold text-ink">{{ p.user.nickname }}</p>
+      <p class="text-small text-ink-sub">주문 {{ p.item_total|won }} + 배송비 {{ pot.fee_per_person|won }}</p>
+    </div>
+    <p class="text-body-sm font-bold text-ink">{{ (p.item_total + pot.fee_per_person)|points }}</p>
+  </div>
+  {% endfor %}
+  {% for p in pot.accepted if p.is_host %}
+  <p class="text-small text-ink-mute">총대(나)의 주문 {{ p.item_total|won }}과 배송비 {{ pot.fee_per_person|won }}은 직접 결제해요.</p>
+  {% endfor %}
+
+  {% if pot.pending %}
+  <p class="text-small font-bold text-primary">대기 중인 신청 {{ pot.pending|length }}건이 남아 있어요.</p>
+  {% for p in pot.pending %}
+  <a class="flex items-center justify-between rounded-tag border border-line p-3 text-body-sm text-ink no-underline" href="/pots/{{ pot.id }}/requests/{{ p.id }}">
+    <span class="font-semibold">{{ p.user.nickname }}</span>
+    <span class="text-primary">확인하기</span>
+  </a>
+  {% endfor %}
+  {% endif %}
+</section>
+
+<form class="px-6 py-3.5" method="post" action="/pots/{{ pot.id }}/order">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <button class="cta" type="submit">배달앱에서 주문했어요</button>
+</form>
+
+{% elif pot.status == "RECRUITING" %}
+{# 15 신청 관리 #}
+<section class="flex flex-1 flex-col gap-4 px-6 pt-3 pb-2">
+  <h1 class="text-large font-bold text-ink">{{ pot.title }}</h1>
+  <p class="text-small text-ink-sub">모집 중 · {{ pot.deadline|deadline_clock }} 마감</p>
+
+  <div class="flex flex-col gap-2 rounded-card bg-accent-soft p-4">
+    <p class="text-body-sm font-semibold text-ink">확정 {{ pot.accepted_total|won }} / 최소주문 {{ pot.goal_amount|won }}</p>
+    <div class="h-2 overflow-hidden rounded-full bg-white">
+      {# 채움 너비는 값마다 달라서 style로 지정 #}
+      <div class="h-2 rounded-full bg-accent" style="width: {{ pot.progress_percent }}%"></div>
+    </div>
+  </div>
+
+  <h2 class="text-body font-semibold text-ink">신청 대기 ({{ pot.pending|length }})</h2>
+  {% for p in pot.pending %}
+  <div class="flex flex-col gap-2.5 rounded-input border-2 border-primary bg-white p-3.5">
+    <div class="flex items-start justify-between gap-3">
+      <div class="flex min-w-0 flex-col gap-0.5">
+        <p class="text-body font-semibold text-ink">{{ p.user.nickname }}</p>
+        <p class="text-small text-ink-sub">{{ p.items|map(attribute="name")|join(" · ") }}{% if p.request_note %} · {{ p.request_note }}{% endif %}</p>
+      </div>
+      <p class="shrink-0 text-body font-bold text-ink">{{ p.item_total|won }}</p>
+    </div>
+    <form class="flex gap-2" method="post" action="/pots/{{ pot.id }}/requests/{{ p.id }}/accept">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <a class="btn-compact-outline" href="/pots/{{ pot.id }}/requests/{{ p.id }}">거절</a>
+      <button class="btn-compact" type="submit">수락</button>
+    </form>
+  </div>
+  {% else %}
+  <p class="text-body-sm text-ink-mute">대기 중인 신청이 없어요.</p>
+  {% endfor %}
+
+  <h2 class="text-body font-semibold text-ink">확정 ({{ pot.accepted|length }})</h2>
+  {% for p in pot.accepted %}
+  <div class="flex items-center gap-3 rounded-tag bg-bg p-3">
+    <div class="flex min-w-0 flex-1 flex-col gap-0.5">
+      <p class="text-body font-semibold text-ink">{{ p.user.nickname }}{{ " (나 · 총대)" if p.is_host }}</p>
+      <p class="text-small text-ink-sub">{{ "내 몫 직접 결제" if p.is_host else (p.held_amount|points) ~ " 보관" }}</p>
+    </div>
+    <p class="text-body-sm font-bold text-ink">{{ p.item_total|won }}</p>
+  </div>
+  {% endfor %}
+
+  {% set first = pot.pending|first %}
+  {% if first and pot.accepted_total + first.item_total >= pot.goal_amount %}
+  <p class="text-small text-ink-mute">{{ first.user.nickname }}님을 수락하면 확정 합계가 {{ (pot.accepted_total + first.item_total)|won }}이 돼서 최소주문을 채워요.</p>
+  {% endif %}
+</section>
+
+<div class="px-6 py-3.5">
+  <span class="cta" aria-disabled="true">목표 금액을 채우면 주문할 수 있어요</span>
+</div>
+
+{% elif pot.status == "ORDERED" %}
+{# 18 도착 알리기 #}
+<section class="flex flex-1 flex-col gap-4 px-6 pt-3 pb-2">
+  <h1 class="text-large font-bold text-ink">주문 완료! 도착을 기다려요</h1>
+  <p class="text-caption text-ink-sub">음식이 오면 도착 버튼을 눌러 알려주세요</p>
+  <div class="summary-box gap-3">
+    {{ step("1", "모집 완료", "done", pot.recruited_at|hhmm) }}
+    {{ step("2", "총대 주문", "done", pot.ordered_at|hhmm) }}
+    {{ step("3", "도착", "current", "지금 할 일") }}
+    {{ step("4", "수령 확인", "todo", "대기") }}
+    {{ step("5", "총대에게 정산", "todo", "대기") }}
+  </div>
+  <div class="summary-box">
+    {{ row("수령 장소", pot.pickup_place) }}
+    {{ row("보관 중", (members|sum(attribute="held_amount"))|points, "primary") }}
+  </div>
+  <div class="flex flex-col gap-0.5 rounded-card bg-accent-soft p-4">
+    <p class="text-body font-bold text-ink">주문 후에는 팟을 취소할 수 없어요</p>
+    <p class="text-caption text-ink-sub">문제가 생기면 댓글로 알려주세요</p>
+  </div>
+</section>
+
+<form class="px-6 py-3.5" method="post" action="/pots/{{ pot.id }}/arrive">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <button class="cta" type="submit">도착했어요</button>
+</form>
+
+{% else %}
+{# 19 수령 확인 대기 (ARRIVED) #}
+{% set confirmed = members|selectattr("status", "in", ["CONFIRMED", "SETTLED"])|list %}
+<section class="flex flex-1 flex-col gap-4 px-6 pt-3 pb-2">
+  <h1 class="text-large font-bold text-ink">수령 확인을 기다려요</h1>
+  <p class="text-caption text-ink-sub">{{ members|length }}명 모두 확인하면 자동으로 정산돼요</p>
+  <div class="summary-box gap-3">
+    {{ step("1", "모집 완료", "done", pot.recruited_at|hhmm) }}
+    {{ step("2", "총대 주문", "done", pot.ordered_at|hhmm) }}
+    {{ step("3", "도착", "done", pot.arrived_at|hhmm) }}
+    {{ step("4", "수령 확인", "current", (confirmed|length) ~ "/" ~ (members|length) ~ "명") }}
+    {{ step("5", "총대에게 정산", "todo", "대기") }}
+  </div>
+  <div class="rounded-card bg-success-soft p-4">
+    <p class="text-body font-bold text-success">{{ (members|sum(attribute="held_amount"))|points }} 보관 중</p>
+  </div>
+  <div class="summary-box gap-2.5">
+    {% for p in members %}
+    <div class="summary-row">
+      <span class="text-ink-sub">{{ p.user.nickname }}</span>
+      <span class="font-semibold text-ink">{{ "✓ 확인" if p in confirmed else "확인 전" }}</span>
+    </div>
+    {% endfor %}
+  </div>
+</section>
+
+<div class="px-6 py-3.5">
+  <span class="cta" aria-disabled="true">모두 확인하면 자동 정산</span>
+</div>
+{% endif %}
+{% endblock %}
