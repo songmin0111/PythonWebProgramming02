@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% block title %}{{ "검색 · " if q }}덕팟{% endblock %}
+{% block body_class %}{{ "bg-bg" if q }}{% endblock %}
+{% block content %}
+{# 03 홈 / 04 검색 결과 / 05 검색 결과 없음. q가 있으면 검색 화면 #}
+{% set searching = q|length > 0 %}
+{% set sort_label = "최신순" if sort == "new" else "마감 임박순" %}
+{% set all_url = "/pots?q=" ~ (q|urlencode) ~ "&category=" ~ (category|urlencode) %}
+
+{% if searching %}
+<header class="flex h-16 items-center gap-3 px-6 text-ink">
+  <a class="text-icon font-medium text-inherit no-underline" href="/pots" aria-label="홈으로 돌아가기">←</a>
+  <span class="text-heading font-bold">검색</span>
+</header>
+{% else %}
+<header class="flex items-center justify-between px-6 py-3.5">
+  <span class="text-headline font-bold text-primary">덕팟</span>
+  {% if user %}<span class="rounded-tag bg-primary-soft px-2.5 py-1 text-small font-medium text-primary">{{ user.balance|points }}</span>{% endif %}
+</header>
+{% endif %}
+
+<section class="flex flex-1 flex-col gap-4 px-6 pt-3 pb-6">
+  {% if not searching %}<h1 class="text-subtitle font-bold text-ink">오늘 뭐 같이 시킬까?</h1>{% endif %}
+
+  <form class="relative w-full" method="get" action="/pots" role="search">
+    <input type="hidden" name="category" value="{{ category }}">
+    <input type="hidden" name="sort" value="{{ sort }}">
+    <input class="h-12 w-full border bg-white text-ink outline-none placeholder:text-ink-mute
+                  {{ 'rounded-input border-primary px-4 pr-11 text-body font-semibold' if searching else 'rounded-search border-line px-3.5 text-body' }}"
+           type="search" name="q" value="{{ q }}" placeholder="마라탕, 생수, 세제 검색" aria-label="검색어">
+    {% if searching %}
+    <a class="absolute top-0 right-0 flex h-12 w-11 items-center justify-center text-body-sm text-ink-mute no-underline"
+       href="/pots?category={{ category|urlencode }}&sort={{ sort }}" aria-label="검색어 지우기">✕</a>
+    {% endif %}
+  </form>
+
+  {% if pots or not searching %}
+  <nav class="flex gap-2 overflow-x-auto" aria-label="카테고리">
+    {% for c in [""] + categories %}
+    <a class="{{ 'filter-chip-line' if searching else 'filter-chip' }}"
+       href="/pots?q={{ q|urlencode }}&category={{ c|urlencode }}&sort={{ sort }}"
+       {% if (category or "") == c %}aria-current="true"{% endif %}>{{ c or "전체" }}</a>
+    {% endfor %}
+  </nav>
+  {% endif %}
+
+  {% if searching and pots %}
+  <p class="text-caption font-semibold text-ink-sub">검색 결과 {{ pots|length }}개</p>
+  {% endif %}
+
+  {% if not searching %}
+  <div class="flex justify-end">
+    <details class="relative">
+      <summary class="cursor-pointer list-none text-small text-ink-sub [&::-webkit-details-marker]:hidden">{{ sort_label }} ▾</summary>
+      <div class="absolute right-0 z-10 mt-1 flex w-28 flex-col rounded-input border border-line bg-white py-1">
+        <a class="px-3 py-2 text-caption no-underline {{ 'font-bold text-primary' if sort != 'new' else 'text-ink-sub' }}" href="{{ all_url }}&sort=deadline">마감 임박순</a>
+        <a class="px-3 py-2 text-caption no-underline {{ 'font-bold text-primary' if sort == 'new' else 'text-ink-sub' }}" href="{{ all_url }}&sort=new">최신순</a>
+      </div>
+    </details>
+  </div>
+  {% endif %}
+
+  {% for pot in pots %}
+    {% with pot=pot, white_card=searching %}{% include "pots/_card.html" %}{% endwith %}
+  {% endfor %}
+
+  {% if not pots %}
+    {% if searching %}
+    <div class="flex flex-col items-center gap-4 pt-28">
+      <div class="flex size-24 items-center justify-center rounded-full bg-primary-soft text-display font-bold text-primary" aria-hidden="true">?</div>
+      <p class="text-center text-headline font-bold text-ink">‘{{ q }}’ 팟이 아직 없어요</p>
+      <p class="text-center text-body-sm text-ink-sub">직접 총대가 되어 같이 살 사람을 모아보세요</p>
+      <a class="btn-primary flex items-center justify-center no-underline" href="/pots/new">직접 팟 열기</a>
+    </div>
+    {% else %}
+    <p class="pt-10 text-center text-body-sm text-ink-sub">아직 열린 팟이 없어요</p>
+    {% endif %}
+  {% endif %}
+</section>
+{% include "_tab_bar.html" %}
+{% endblock %}
