@@ -48,3 +48,32 @@ document.querySelectorAll("form").forEach((form) => {
     });
   });
 });
+
+// 팟 만들기: 카테고리 선택에 따라 설명 칸 예시 문구 교체
+// - data-description-examples: {"카테고리 값": "예시 문구"} JSON
+document.querySelectorAll("input[data-description-examples]").forEach((input) => {
+  let examples = {};
+  try {
+    examples = JSON.parse(input.dataset.descriptionExamples) || {};
+  } catch {
+    return;
+  }
+  const form = input.form ?? document;
+  form.querySelectorAll('input[name="category"]').forEach((radio) => {
+    radio.addEventListener("change", () => {
+      if (!radio.checked) return;
+      const example = examples[radio.value];
+      input.placeholder = example ? `예: ${example}` : "";
+    });
+  });
+});
+
+// 팟 만들기: 품목 줄 추가 (#item-row-template 내용을 #item-rows 끝에 복제)
+document.querySelectorAll("[data-add-item]").forEach((button) => {
+  button.addEventListener("click", () => {
+    const template = document.getElementById("item-row-template");
+    const rows = document.getElementById("item-rows");
+    if (!template || !rows) return;
+    rows.append(template.content.cloneNode(true));
+  });
+});

@@ -41,7 +41,31 @@ def deadline_text(deadline: datetime) -> str:
     return f"{local.month}/{local.day} 마감"
 
 
-templates.env.filters.update(won=won, points=points, deadline_text=deadline_text)
+def _to_kst(value: datetime) -> datetime:
+    """시간대 없는 값은 UTC로 간주 후 KST 변환"""
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.astimezone(KST)
+
+
+def deadline_clock(value: datetime | None) -> str:
+    """마감 시각 → 12월 3일 18:00 (KST), 값 없으면 빈 문자열"""
+    if value is None:
+        return ""
+    local = _to_kst(value)
+    return f"{local.month}월 {local.day}일 {local:%H:%M}"
+
+
+def hhmm(value: datetime | None) -> str:
+    """시각 → 18:05 (KST), 값 없으면 빈 문자열"""
+    if value is None:
+        return ""
+    return f"{_to_kst(value):%H:%M}"
+
+
+templates.env.filters.update(
+    won=won, points=points, deadline_text=deadline_text, deadline_clock=deadline_clock, hhmm=hhmm,
+)
 
 
 def render(request: Request, name: str, context: dict | None = None, status_code: int = 200):
