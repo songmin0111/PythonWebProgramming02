@@ -117,6 +117,18 @@
     @apply focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-ink;
   }
 
+  /* 작은 버튼 (높이 40px, 줄 안에서 나눠 차지), 수락 등 */
+  .btn-compact {
+    @apply flex h-10 flex-1 cursor-pointer items-center justify-center rounded-cta border-0 bg-primary text-body-sm font-semibold text-white;
+    @apply focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-ink;
+  }
+
+  /* 작은 보조 버튼 (흰 바탕 + 테두리, 링크로도 사용), 거절 등 */
+  .btn-compact-outline {
+    @apply flex h-10 flex-1 cursor-pointer items-center justify-center rounded-cta border border-line bg-white text-body-sm font-semibold text-primary no-underline;
+    @apply focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-ink;
+  }
+
   /* 요약 박스 (라벨-값 줄 묶음), 줄은 .summary-row */
   .summary-box { @apply flex flex-col gap-2 rounded-card bg-bg p-4 text-body-sm; }
   .summary-row { @apply flex justify-between; }
