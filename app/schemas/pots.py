@@ -1,0 +1,140 @@
+"""공동구매 팟 생성·수정 입력 검증 (화면 JS 검사와 별개로 서버에서 직접 검증)"""
+from datetime import datetime, timezone
+
+from pydantic import BaseModel, field_validator, model_validator
+
+from app.models import PotCategory
+
+# DB 컬럼 최대 길이(app/models.py의 String(N))와 동일하게 제한
+TITLE_MIN, TITLE_MAX = 1, 100
+DESCRIPTION_MIN, DESCRIPTION_MAX = 1, 200
+SITE_NAME_MIN, SITE_NAME_MAX = 1, 50
+PICKUP_PLACE_MIN, PICKUP_PLACE_MAX = 1, 100
+ITEM_NAME_MIN, ITEM_NAME_MAX = 1, 100
+QTY_MIN = 1
+PRICE_MIN = 100
+
+
+class OrderItemInput(BaseModel):
+    """총대 또는 참여자의 개별 주문 항목"""
+    name: str
+    qty: int
+    price: int
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, v: str) -> str:
+        v = v.strip()
+        if not ITEM_NAME_MIN <= len(v) <= ITEM_NAME_MAX:  # DB OrderItem.name String(100) 제약과 일치
+            raise ValueError("상품명은 1~100자로 입력해 주세요")
+        return v
+
+    @field_validator("qty")
+    @classmethod
+    def _qty(cls, v: int) -> int:
+        if v < QTY_MIN:
+            raise ValueError("수량을 1개 이상 입력해 주세요")
+        return v
+
+    @field_validator("price")
+    @classmethod
+    def _price(cls, v: int) -> int:
+        if v < PRICE_MIN:
+            raise ValueError("상품 단가는 100원 이상이어야 해요")
+        return v
+
+
+class PotCreateForm(BaseModel):
+    """공동구매 팟 만들기 입력값 검증 스키마"""
+    title: str
+    description: str
+    category: str
+    site_name: str
+    goal_amount: int
+    delivery_fee: int
+    free_delivery_min: int | None = None
+    pickup_place: str
+    deadline: datetime
+    items: list[OrderItemInput]
+
+    @field_validator("title")
+    @classmethod
+    def _title(cls, v: str) -> str:
+        v = v.strip()
+        if not TITLE_MIN <= len(v) <= TITLE_MAX:  # DB Pot.title String(100) 제약과 일치
+            raise ValueError("제목을 1~100자로 입력해 주세요")
+        return v
+
+    @field_validator("description")
+    @classmethod
+    def _description(cls, v: str) -> str:
+        v = v.strip()
+        if not DESCRIPTION_MIN <= len(v) <= DESCRIPTION_MAX:  # DB Pot.description String(200) 제약과 일치
+            raise ValueError("멤버에게 전할 말은 1~200자로 입력해 주세요")
+        return v
+
+    @field_validator("category")
+    @classmethod
+    def _category(cls, v: str) -> str:
+        if v not in {c.value for c in PotCategory}:
+            raise ValueError("올바른 카테고리를 선택해 주세요")
+        return v
+
+    @field_validator("site_name")
+    @classmethod
+    def _site_name(cls, v: str) -> str:
+        v = v.strip()
+        if not SITE_NAME_MIN <= len(v) <= SITE_NAME_MAX:  # DB Pot.site_name String(50) 제약과 일치
+            raise ValueError("구매 사이트(가게명)는 1~50자로 입력해 주세요")
+        return v
+
+    @field_validator("goal_amount")
+    @classmethod
+    def _goal_amount(cls, v: int) -> int:
+        if v <= 0:
+            raise ValueError("목표 금액은 0원보다 커야 해요")
+        return v
+
+    @field_validator("delivery_fee")
+    @classmethod
+    def _delivery_fee(cls, v: int) -> int:
+        if v < 0:
+            raise ValueError("배송비는 0원 이상이어야 해요")
+        return v
+
+    @field_validator("free_delivery_min")
+    @classmethod
+    def _free_delivery_min(cls, v: int | None) -> int | None:
+        if v is not None and v <= 0:
+            raise ValueError("무료배달 기준 금액은 0원보다 커야 해요")
+        return v
+
+    @field_validator("pickup_place")
+    @classmethod
+    def _pickup_place(cls, v: str) -> str:
+        v = v.strip()
+        if not PICKUP_PLACE_MIN <= len(v) <= PICKUP_PLACE_MAX:  # DB Pot.pickup_place String(100) 제약과 일치
+            raise ValueError("수령 장소는 1~100자로 입력해 주세요")
+        return v
+
+    @field_validator("deadline")
+    @classmethod
+    def _deadline(cls, v: datetime) -> datetime:
+        if v.tzinfo is None:
+            v = v.replace(tzinfo=timezone.utc)
+        if v <= datetime.now(timezone.utc):
+            raise ValueError("마감 시각은 현재 시각보다 이후여야 해요")
+        return v
+
+    @field_validator("items")
+    @classmethod
+    def _items(cls, v: list[OrderItemInput]) -> list[OrderItemInput]:
+        if not v:
+            raise ValueError("총대 본인의 주문 항목을 1개 이상 입력해 주세요")
+        return v
+
+    @model_validator(mode="after")
+    def _check_amounts(self):
+        if self.free_delivery_min is not None and self.free_delivery_min < self.goal_amount:
+            raise ValueError("무료배달 기준 금액은 목표 금액보다 작을 수 없어요")
+        return self

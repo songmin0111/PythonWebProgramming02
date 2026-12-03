@@ -6,7 +6,7 @@ from fastapi.staticfiles import StaticFiles
 from app import models  # noqa: F401  (모델을 불러와야 Base가 표를 알아요)
 from app.database import Base, engine
 from app.dependencies import LoginRequired, login_required_handler
-from app.routers import api, auth
+from app.routers import api, auth, pots # pots 추가
 
 
 @asynccontextmanager
@@ -32,6 +32,7 @@ TAGS = [
 app = FastAPI(title="덕팟", description=DESCRIPTION, openapi_tags=TAGS, lifespan=lifespan)
 app.add_exception_handler(LoginRequired, login_required_handler)
 app.include_router(auth.router)
+app.include_router(pots.router) # 추가
 app.include_router(api.router)
 app.mount("/static", StaticFiles(directory="app/static"), name="static")
 
@@ -39,3 +40,4 @@ app.mount("/static", StaticFiles(directory="app/static"), name="static")
 @app.get("/health", tags=["상태 확인"], summary="서버 상태 확인")
 def health():
     return {"status": "ok"}
+
