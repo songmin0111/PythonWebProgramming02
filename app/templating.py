@@ -1,3 +1,5 @@
+from datetime import datetime, timedelta, timezone
+
 from fastapi import Request
 from fastapi.templating import Jinja2Templates
 
@@ -6,6 +8,40 @@ from app.core.csrf import CSRF_COOKIE, form_token, new_cookie_value
 
 # Jinja2 기본 자동 이스케이프 ({{ }} 값, XSS 방지)
 templates = Jinja2Templates(directory="app/templates")
+
+KST = timezone(timedelta(hours=9))
+
+
+def won(value: int) -> str:
+    """4000 → 4,000원"""
+    return f"{value:,}원"
+
+
+def points(value: int) -> str:
+    """111500 → 111,500P"""
+    return f"{value:,}P"
+
+
+def deadline_text(deadline: datetime) -> str:
+    """마감 시각 → 마감 32분 전 / 오늘 마감 / 내일 마감 / 12/9 마감 (시간대 없는 값은 UTC로 간주)"""
+    if deadline.tzinfo is None:
+        deadline = deadline.replace(tzinfo=timezone.utc)
+    now = datetime.now(timezone.utc)
+    remain = deadline - now
+    if remain <= timedelta(0):
+        return "마감됨"
+    if remain < timedelta(hours=1):
+        return f"마감 {max(1, int(remain.total_seconds() // 60))}분 전"
+    days = (deadline.astimezone(KST).date() - now.astimezone(KST).date()).days
+    if days == 0:
+        return "오늘 마감"
+    if days == 1:
+        return "내일 마감"
+    local = deadline.astimezone(KST)
+    return f"{local.month}/{local.day} 마감"
+
+
+templates.env.filters.update(won=won, points=points, deadline_text=deadline_text)
 
 
 def render(request: Request, name: str, context: dict | None = None, status_code: int = 200):

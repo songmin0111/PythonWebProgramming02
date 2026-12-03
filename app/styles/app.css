@@ -19,11 +19,16 @@
   --color-line: #eee7ea;
   --color-bg: #f8f5f6;
   --color-accent-soft: #fff4d1;
+  --color-accent: #ffc72c;       /* 진행 막대 채움 */
+  --color-primary-soft: #fbeaf1;
+  --color-ink-mute: #a89fa3;
 
   /* 글꼴: Pretendard (base.html에서 CDN 로드) */
   --font-sans: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
 
   /* 글자 크기 (Figma 텍스트 스타일), 줄 높이 1.4 통일 */
+  --text-small: 12px;        /* 태그, 카드 보조 글, 탭 라벨 */
+  --text-small--line-height: 1.4;
   --text-caption: 13px;      /* 라벨, 오류, 칩 */
   --text-caption--line-height: 1.4;
   --text-body-sm: 14px;      /* 작은 링크 */
@@ -32,19 +37,25 @@
   --text-body--line-height: 1.4;
   --text-lead: 16px;         /* 버튼, 부제 */
   --text-lead--line-height: 1.4;
+  --text-subtitle: 18px;     /* 홈 인사말 */
+  --text-subtitle--line-height: 1.4;
   --text-heading: 19px;      /* 상단바 제목 */
   --text-heading--line-height: 1.4;
   --text-icon: 22px;         /* 상단바 ← 아이콘 */
   --text-icon--line-height: 1.4;
+  --text-headline: 22px;     /* 홈 로고, 빈 화면 제목 */
+  --text-headline--line-height: 1.4;
   --text-title: 26px;        /* 화면 큰 제목 */
   --text-title--line-height: 1.4;
   --text-display: 40px;      /* 로그인 로고 글자 */
   --text-display--line-height: 1.4;
 
   /* 모서리 */
+  --radius-search: 10px;
   --radius-input: 14px;
   --radius-button: 16px;
   --radius-card: 16px;
+  --radius-tag: 12px;
 
   /* 화면 폭: 모바일 390px 기준 (max-w-mobile) */
   --container-mobile: 390px;
@@ -89,4 +100,23 @@
   }
   .chip > input:checked + span { @apply border-ink bg-ink text-white; }
   .chip > input:focus-visible + span { @apply outline-2 outline-offset-2 outline-primary; }
+
+  /* 카테고리 필터 칩 (홈). 선택된 칩에 aria-current="true" */
+  .filter-chip {
+    @apply inline-block whitespace-nowrap rounded-card bg-bg px-3.5 py-1.75 text-caption font-medium text-ink-sub no-underline;
+  }
+  .filter-chip[aria-current="true"] { @apply bg-primary text-white; }
+
+  /* 카테고리 필터 칩 (검색 화면): 흰 바탕 + 테두리 */
+  .filter-chip-line {
+    @apply inline-block whitespace-nowrap rounded-full border border-line bg-white px-3.5 py-2 text-caption font-semibold text-ink-sub no-underline;
+  }
+  .filter-chip-line[aria-current="true"] { @apply border-ink bg-ink text-white; }
+
+  /* 하단 탭 아이콘: SVG 모양을 마스크로 쓰고 글자 색을 따라감. style="--icon: url(...)" 로 파일 지정 */
+  .tab-icon {
+    @apply size-6 bg-current;
+    -webkit-mask: var(--icon) center / contain no-repeat;
+    mask: var(--icon) center / contain no-repeat;
+  }
 }
