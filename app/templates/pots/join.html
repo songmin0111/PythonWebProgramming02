@@ -2,15 +2,7 @@
 {% block title %}참여 신청 · 덕팟{% endblock %}
 {% block content %}
 {# 08 참여 신청 · 내 주문 입력. 합계와 보관 포인트는 app.js가 입력 중에 갱신 #}
-{% from "_macros.html" import row %}
-
-{% macro item_row(name="", price="") %}
-<div class="flex gap-2">
-  <input class="input-compact min-w-0 flex-1" name="item_name" value="{{ name }}" placeholder="메뉴 이름" aria-label="메뉴 이름">
-  <input class="input-compact w-27.5" name="item_price" type="number" min="0" value="{{ price }}" placeholder="금액" aria-label="금액">
-  <input type="hidden" name="item_qty" value="1">
-</div>
-{% endmacro %}
+{% from "_macros.html" import row, item_row %}
 
 {% with title="참여 신청", back_url="/pots/" ~ pot.id %}{% include "_page_header.html" %}{% endwith %}
 

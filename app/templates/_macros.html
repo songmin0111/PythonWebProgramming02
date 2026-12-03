@@ -5,3 +5,12 @@
   <span class="{{ 'font-bold text-primary' if tone == 'primary' else 'font-bold text-success' if tone == 'success' else 'font-medium text-ink' }}">{{ value }}</span>
 </div>
 {% endmacro %}
+
+{# 내 주문 한 줄 (메뉴 이름 + 금액) #}
+{% macro item_row(name="", price="") %}
+<div class="flex gap-2">
+  <input class="input-compact min-w-0 flex-1" name="item_name" value="{{ name }}" placeholder="메뉴 이름" aria-label="메뉴 이름">
+  <input class="input-compact w-27.5" name="item_price" type="number" min="0" value="{{ price }}" placeholder="금액" aria-label="금액">
+  <input type="hidden" name="item_qty" value="1">
+</div>
+{% endmacro %}
