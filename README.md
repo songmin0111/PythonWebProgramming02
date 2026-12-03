@@ -22,6 +22,21 @@
 
 ## 실행 방법
 
+### Docker로 실행 (추천)
+
+Docker Desktop만 있으면 돼요. Tailwind CSS도 빌드 과정에서 자동으로 만들어져요.
+
+```bash
+cp .env.example .env   # 처음 한 번, 값 채우기
+docker compose up --build
+```
+
+템플릿(`app/templates`)이나 `app/styles/app.css`를 고쳤으면 `--build`를 붙여서 다시 실행해야 CSS에 반영돼요.
+
+### 가상환경으로 실행
+
+> 이 방법은 Tailwind CSS를 만들지 않아서 화면 스타일이 빠져요. 서버 로직이나 pytest 확인용으로 써요.
+
 ```bash
 # 1. 가상환경 만들기
 python -m venv venv
@@ -41,6 +56,22 @@ uvicorn app.main:app --reload
 ```
 
 브라우저에서 http://127.0.0.1:8000 으로 접속해요.
+
+## 화면 스타일 (Tailwind CSS)
+
+- 원본은 `app/styles/app.css` 하나예요. Figma 색·글꼴·글자 크기·모서리 값이 `@theme` 안에 토큰으로 들어 있어요.
+- 만들어진 CSS(`app/static/dist/app.css`)는 Docker가 만들고, git에는 올리지 않아요.
+- 템플릿에는 Tailwind 클래스를 바로 적어요. 자주 쓰는 토큰 클래스:
+
+| 용도 | 클래스 |
+| ---- | ------ |
+| 색 | `text-primary` `bg-primary` `text-ink` `text-ink-sub` `border-line` `bg-bg` `bg-accent-soft` |
+| 글자 크기 | `text-caption`(13) `text-body-sm`(14) `text-body`(15) `text-lead`(16) `text-heading`(19) `text-title`(26) `text-display`(40) |
+| 모서리 | `rounded-input`(14) `rounded-button`(16) `rounded-card`(16) |
+| 간격 | Tailwind 기본 4px 단위: `gap-4`=16px, `px-6`=24px |
+
+- 화면마다 반복되는 부품은 클래스 하나로 써요: `field` `field-label` `input`(오류면 `invalid` 추가) `error-text` `btn-primary` `btn-link` `chip`
+- 비밀번호 칸은 `_password_field.html`, 로그아웃 버튼은 `_logout_form.html`을 include해요.
 
 ## 폴더 구조
 
