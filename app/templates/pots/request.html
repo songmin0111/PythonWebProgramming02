@@ -29,6 +29,9 @@
       {{ row("주문 합계", participation.item_total|won) }}
       {{ row("보관 포인트", participation.held_amount|points, "primary") }}
     </div>
+    {% if participation.image_path %}
+    <img class="max-h-64 w-full rounded-input object-contain bg-bg" src="{{ participation.image_path }}" alt="{{ participation.user.nickname }}님이 올린 상품 사진" loading="lazy">
+    {% endif %}
     <p class="text-small text-ink-sub">배달앱 메뉴 가격과 맞는지 확인하고 수락 여부를 골라 주세요.</p>
 
     <p class="form-label">거절 사유 (거절할 때만)</p>
