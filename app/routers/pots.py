@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.core.csrf import verify_csrf
 from app.database import get_db
 from app.dependencies import get_current_user, require_login
-from app.models import Pot, PotCategory, User, ParticipationStatus
+from app.models import Pot, PotCategory, PotStatus, User, ParticipationStatus
 from app.schemas.pots import (
     OrderItemInput,
     ParticipationCreateForm,
@@ -907,6 +907,97 @@ def pot_joined_page(
             "participation": participation,
         },
     )
+
+# ---------- 수령 확인 · 정산 결과 화면 (화면 표시용 GET만, 처리 POST는 별도 이슈) ----------
+CONFIRMED_STATUSES = {ParticipationStatus.CONFIRMED.value, ParticipationStatus.SETTLED.value}
+JOINED_STATUSES = {ParticipationStatus.ACCEPTED.value} | CONFIRMED_STATUSES
+
+
+def _get_my_joined_participation(db: Session, pot_id: int, user: User):
+    """확정된(ACCEPTED 이후) 내 신청과 팟 조회. 없으면 404"""
+    try:
+        pot, participation = pot_service.get_my_participation_status(db, pot_id, user)
+    except pot_service.PotNotFound:
+        raise HTTPException(status_code=404, detail="존재하지 않는 팟이에요")
+    except pot_service.ParticipationNotFound:
+        raise HTTPException(status_code=404, detail="참여 신청 내역이 없어요")
+    if participation.status not in JOINED_STATUSES:
+        raise HTTPException(status_code=404, detail="확정된 참여 신청이 없어요")
+    return pot, participation
+
+
+@router.get("/{pot_id}/progress", summary="수령 확인 화면 (참여자)", response_class=HTMLResponse)
+def pot_progress_page(
+    pot_id: int,
+    request: Request,
+    user: User = Depends(require_login),
+    db: Session = Depends(get_db),
+):
+    pot, participation = _get_my_joined_participation(db, pot_id, user)
+    return render(
+        request,
+        "pots/progress.html",
+        {"user": user, "active_tab": "home", "pot": pot, "my_participation": participation, "report": None},
+    )
+
+
+@router.get("/{pot_id}/confirmed", summary="수령 확인 완료 화면 (참여자)", response_class=HTMLResponse)
+def pot_confirmed_page(
+    pot_id: int,
+    request: Request,
+    user: User = Depends(require_login),
+    db: Session = Depends(get_db),
+):
+    pot, participation = _get_my_joined_participation(db, pot_id, user)
+    if participation.status not in CONFIRMED_STATUSES:
+        return RedirectResponse(f"/pots/{pot_id}/progress", status_code=303)
+    return render(
+        request,
+        "pots/confirmed.html",
+        {
+            "user": user,
+            "active_tab": "home",
+            "pot": pot,
+            "participation": participation,
+            "settled": pot.status == PotStatus.SETTLED.value,
+        },
+    )
+
+
+@router.get("/{pot_id}/settled", summary="정산 완료 화면 (총대)", response_class=HTMLResponse)
+def pot_settled_page(
+    pot_id: int,
+    request: Request,
+    user: User = Depends(require_login),
+    db: Session = Depends(get_db),
+):
+    try:
+        pot = pot_service.get_pot_applications_for_host(db, pot_id, user)
+    except pot_service.PotNotFound:
+        raise HTTPException(status_code=404, detail="존재하지 않는 팟이에요")
+    except pot_service.NotPotHost:
+        raise HTTPException(status_code=403, detail="총대만 정산 결과를 볼 수 있어요")
+    if pot.status != PotStatus.SETTLED.value:
+        return RedirectResponse(f"/pots/{pot_id}/requests", status_code=303)
+
+    # 받은 금액 = 참여자(총대 제외) 주문 합계 + 배송비 분담 합계. 모두 양수 값
+    members = [p for p in pot.accepted if not p.is_host]
+    received = sum(
+        p.item_total + (p.fee_share if p.fee_share is not None else pot.fee_per_person)
+        for p in members
+    )
+    return render(
+        request,
+        "pots/settled.html",
+        {
+            "user": user,
+            "active_tab": "home",
+            "pot": pot,
+            "received": received,
+            "balance_before": max(0, user.balance - received),
+        },
+    )
+
 
 # ---------- 팟 상세 조회 (정적 경로 /new 보다 아래에 배치) ----------
 @router.get("/{pot_id}", summary="팟 상세 조회 화면", response_class=HTMLResponse)

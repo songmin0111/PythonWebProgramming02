@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}수령 확인 · 덕팟{% endblock %}
+{% block content %}
+{# 24 수령 확인 (참여자). pot.status == "ARRIVED"일 때 수령 확인 버튼을 보여줌. 그 전 단계는 진행 상황만 표시 #}
+{% from "_macros.html" import step %}
+{% set members = pot.accepted|rejectattr("is_host")|list %}
+{% set confirmed = members|selectattr("status", "in", ["CONFIRMED", "SETTLED"])|list %}
+{% set status = pot.status %}
+{% set i_confirmed = my_participation.status in ["CONFIRMED", "SETTLED"] %}
+
+{% with title="수령 확인", back_url="/pots/" ~ pot.id %}{% include "_page_header.html" %}{% endwith %}
+
+<section class="flex flex-1 flex-col gap-4 px-6 pt-3 pb-2">
+  <h1 class="text-large font-bold text-ink">
+    {%- if status == "ARRIVED" %}음식이 도착했어요
+    {%- elif status == "ORDERED" %}주문 완료! 도착을 기다려요
+    {%- elif status == "SETTLED" %}정산까지 끝났어요
+    {%- else %}모집이 끝나길 기다려요{% endif -%}
+  </h1>
+
+  <div class="summary-box gap-3 bg-white">
+    {{ step("1", "모집 완료", "done" if status != "RECRUITING" else "current", pot.recruited_at|hhmm if status != "RECRUITING" else "모집 중") }}
+    {{ step("2", "총대 주문", "done" if pot.ordered_at else "todo", pot.ordered_at|hhmm if pot.ordered_at else "대기") }}
+    {{ step("3", "도착", "done" if pot.arrived_at else "current" if status == "ORDERED" else "todo", pot.arrived_at|hhmm if pot.arrived_at else "대기") }}
+    {{ step("4", "수령 확인", "done" if status == "SETTLED" else "current" if status == "ARRIVED" else "todo", (confirmed|length) ~ "/" ~ (members|length) ~ "명" if status in ["ARRIVED", "SETTLED"] else "대기") }}
+    {{ step("5", "총대에게 정산", "done" if status == "SETTLED" else "todo", "완료" if status == "SETTLED" else "대기") }}
+  </div>
+
+  <div class="flex flex-col gap-0.5 rounded-card bg-success-soft p-4">
+    <p class="text-lead font-bold text-success">{{ (members|sum(attribute="held_amount"))|points }} 보관 중</p>
+    <p class="text-caption text-ink-sub">{{ members|length }}명이 모두 확인하면 {{ pot.host.nickname }}님에게 정산돼요</p>
+  </div>
+
+  {% if status in ["ARRIVED", "SETTLED"] %}
+  <div class="flex flex-col gap-2.5">
+    {% for p in members %}
+    <div class="summary-row text-body-sm">
+      <span class="text-ink-sub">{{ p.user.nickname }}{{ " (나)" if p.id == my_participation.id }}</span>
+      <span class="font-semibold text-ink">{{ "✓ 확인" if p in confirmed else "확인 전" }}</span>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="text-small text-ink-mute">총대가 도착을 알리면 여기서 수령 확인을 할 수 있어요.</p>
+  {% endif %}
+</section>
+
+<div class="flex flex-col gap-2 px-6 py-3.5">
+  {% if status == "ARRIVED" and not i_confirmed %}
+  <form method="post" action="/pots/{{ pot.id }}/confirm">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button class="cta" type="submit">받았어요 · 수령 확인</button>
+  </form>
+  <a class="cta-outline" href="/pots/{{ pot.id }}/report">문제가 있어요 (정산 보류)</a>
+  {% elif i_confirmed %}
+  <a class="cta" href="/pots/{{ pot.id }}/confirmed">수령 확인 결과 보기</a>
+  <a class="cta-outline" href="/pots">홈으로</a>
+  {% else %}
+  <span class="cta" aria-disabled="true">도착하면 수령 확인할 수 있어요</span>
+  <a class="cta-outline" href="/pots">홈으로</a>
+  {% endif %}
+</div>
+{% endblock %}
