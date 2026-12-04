@@ -67,7 +67,7 @@
     {% endif %}
 
     <div class="flex gap-3">
-      {{ field("deadline", "모집 마감", values.get("deadline", pot.deadline.strftime("%Y-%m-%dT%H:%M") if pot else ""),
+      {{ field("deadline", "모집 마감", values.get("deadline", pot.deadline|datetime_local if pot else ""),
       errors.get("deadline"), type="datetime-local") }}
       {{ field("pickup_place", "수령 장소", values.get("pickup_place", pot.pickup_place if pot else ""),
       errors.get("pickup_place")) }}

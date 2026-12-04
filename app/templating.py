@@ -63,8 +63,16 @@ def hhmm(value: datetime | None) -> str:
     return f"{_to_kst(value):%H:%M}"
 
 
+def datetime_local(value: datetime | None) -> str:
+    """datetime-local 입력 칸 초기값 → 2026-12-05T20:00 (KST), 값 없으면 빈 문자열"""
+    if value is None:
+        return ""
+    return f"{_to_kst(value):%Y-%m-%dT%H:%M}"
+
+
 templates.env.filters.update(
     won=won, points=points, deadline_text=deadline_text, deadline_clock=deadline_clock, hhmm=hhmm,
+    datetime_local=datetime_local,
 )
 
 

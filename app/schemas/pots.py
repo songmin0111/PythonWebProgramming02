@@ -1,5 +1,5 @@
 """공동구매 팟 생성·수정 입력 검증 (화면 JS 검사와 별개로 서버에서 직접 검증)"""
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from pydantic import BaseModel, field_validator, model_validator
 
@@ -10,6 +10,9 @@ TITLE_MIN, TITLE_MAX = 1, 100
 DESCRIPTION_MIN, DESCRIPTION_MAX = 1, 200
 SITE_NAME_MIN, SITE_NAME_MAX = 1, 50
 PICKUP_PLACE_MIN, PICKUP_PLACE_MAX = 1, 100
+
+# 화면의 datetime-local 입력은 시간대가 없으므로 한국 시간(KST)으로 보고 UTC로 바꿔 저장
+KST = timezone(timedelta(hours=9))
 ITEM_NAME_MIN, ITEM_NAME_MAX = 1, 100
 QTY_MIN = 1
 PRICE_MIN = 100
@@ -123,7 +126,8 @@ class PotCreateForm(BaseModel):
     @classmethod
     def _deadline(cls, v: datetime) -> datetime:
         if v.tzinfo is None:
-            v = v.replace(tzinfo=timezone.utc)
+            v = v.replace(tzinfo=KST)
+        v = v.astimezone(timezone.utc)
         if v <= datetime.now(timezone.utc):
             raise ValueError("마감 시각은 현재 시각보다 이후여야 해요")
         return v
@@ -218,7 +222,8 @@ class PotUpdateForm(BaseModel):
     @classmethod
     def _deadline(cls, v: datetime) -> datetime:
         if v.tzinfo is None:
-            v = v.replace(tzinfo=timezone.utc)
+            v = v.replace(tzinfo=KST)
+        v = v.astimezone(timezone.utc)
         if v <= datetime.now(timezone.utc):
             raise ValueError("마감 시각은 현재 시각보다 이후여야 해요")
         return v

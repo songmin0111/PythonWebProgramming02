@@ -240,6 +240,9 @@ def pot_requests_page(
     except pot_service.NotPotHost:
         raise HTTPException(status_code=403, detail="총대만 참여 신청을 관리할 수 있어요")
 
+    if pot.status == PotStatus.SETTLED.value:
+        return RedirectResponse(f"/pots/{pot_id}/settled", status_code=303)
+
     can_order = pot.accepted_total >= pot.goal_amount
 
     return render(
@@ -908,7 +911,7 @@ def pot_joined_page(
         },
     )
 
-# ---------- 수령 확인 · 정산 결과 화면 (화면 표시용 GET만, 처리 POST는 별도 이슈) ----------
+# ---------- 수령 확인 · 정산 결과 화면 및 수령 확인 처리 ----------
 CONFIRMED_STATUSES = {ParticipationStatus.CONFIRMED.value, ParticipationStatus.SETTLED.value}
 JOINED_STATUSES = {ParticipationStatus.ACCEPTED.value} | CONFIRMED_STATUSES
 
@@ -980,12 +983,15 @@ def pot_settled_page(
     if pot.status != PotStatus.SETTLED.value:
         return RedirectResponse(f"/pots/{pot_id}/requests", status_code=303)
 
-    # 받은 금액 = 참여자(총대 제외) 주문 합계 + 배송비 분담 합계. 모두 양수 값
-    members = [p for p in pot.accepted if not p.is_host]
-    received = sum(
-        p.item_total + (p.fee_share if p.fee_share is not None else pot.fee_per_person)
-        for p in members
-    )
+    # 받은 금액과 정산 전 잔액은 SETTLE 원장 기록에서 가져옴 (화면에는 양수 값만 넘김)
+    entry = pot_service.get_settle_entry(db, pot_id, user)
+    if entry is not None:
+        received = abs(entry.amount)
+        balance_before = entry.balance_after - entry.amount
+    else:
+        # 정산받을 참여자가 없어서 원장 기록이 없는 경우
+        received = 0
+        balance_before = user.balance
     return render(
         request,
         "pots/settled.html",
@@ -994,9 +1000,33 @@ def pot_settled_page(
             "active_tab": "home",
             "pot": pot,
             "received": received,
-            "balance_before": max(0, user.balance - received),
+            "balance_before": balance_before,
         },
     )
+
+
+@router.post(
+    "/{pot_id}/confirm",
+    dependencies=[Depends(verify_csrf)],
+    summary="수령 확인 (전원 확인 시 자동 정산)",
+    response_class=HTMLResponse,
+    status_code=303,
+)
+def confirm_receipt_action(
+    pot_id: int,
+    user: User = Depends(require_login),
+    db: Session = Depends(get_db),
+):
+    try:
+        pot_service.confirm_receipt(db, pot_id, user)
+    except pot_service.PotNotFound:
+        raise HTTPException(status_code=404, detail="존재하지 않는 팟이에요")
+    except pot_service.ParticipationNotFound:
+        raise HTTPException(status_code=404, detail="확정된 참여 신청이 없어요")
+    except (pot_service.InvalidPotState, pot_service.InvalidParticipationState) as e:
+        raise HTTPException(status_code=400, detail=str(e) or "수령 확인할 수 없는 상태예요")
+
+    return RedirectResponse(f"/pots/{pot_id}/confirmed", status_code=303)
 
 
 # ---------- 팟 상세 조회 (정적 경로 /new 보다 아래에 배치) ----------

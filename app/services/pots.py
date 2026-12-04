@@ -357,7 +357,7 @@ def join_pot(
                 user_id=applicant.id,
                 type=LedgerType.HOLD.value,
                 pot_id=pot.id,
-                amount=held_amount,
+                amount=-held_amount,  # 잔액이 줄어드므로 음수
                 balance_after=applicant.balance,
             )
         )
@@ -641,7 +641,7 @@ def update_participation(
                         else LedgerType.HOLD.value
                     ),
                     pot_id=pot.id,
-                    amount=abs(diff),
+                    amount=-diff,  # 원장 부호: 늘면 +, 줄면 -
                     balance_after=applicant.balance,
                 )
             )
@@ -719,3 +719,103 @@ def arrive_pot(db: Session, pot_id: int, user: User) -> Pot:
 
     db.refresh(pot)
     return pot
+
+# ---------- 수령 확인 · 자동 정산 ----------
+def confirm_receipt(db: Session, pot_id: int, user: User) -> Pot:
+    """참여자가 수령 확인(ACCEPTED → CONFIRMED). 총대를 뺀 확정 참여자가 모두 확인하면 같은 트랜잭션에서 정산"""
+    stmt = (
+        select(Pot)
+        .options(
+            joinedload(Pot.host),
+            joinedload(Pot.participations).joinedload(Participation.user),
+        )
+        .where(Pot.id == pot_id)
+    )
+    pot = db.scalars(stmt).unique().first()
+    if pot is None:
+        raise PotNotFound
+
+    participation = next((p for p in pot.participations if p.user_id == user.id), None)
+    accepted_like = {
+        ParticipationStatus.ACCEPTED.value,
+        ParticipationStatus.CONFIRMED.value,
+        ParticipationStatus.SETTLED.value,
+    }
+    if participation is None or participation.status not in accepted_like:
+        raise ParticipationNotFound
+    if participation.is_host:
+        raise InvalidParticipationState("총대는 수령 확인 대상이 아니에요")
+    if pot.status != PotStatus.ARRIVED.value:
+        raise InvalidPotState("도착한 팟만 수령 확인할 수 있어요")
+    if participation.status != ParticipationStatus.ACCEPTED.value:
+        raise InvalidParticipationState("이미 수령 확인했어요")
+
+    try:
+        participation.status = ParticipationStatus.CONFIRMED.value
+        participation.confirmed_at = datetime.now(timezone.utc)
+
+        members = [p for p in pot.accepted if not p.is_host]
+        if all(p.status == ParticipationStatus.CONFIRMED.value for p in members):
+            _settle_pot(db, pot, members)
+
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+
+    db.refresh(pot)
+    return pot
+
+
+def _settle_pot(db: Session, pot: Pot, members: list[Participation]) -> None:
+    """정산: 배송비 N빵 확정, 남은 보관 포인트 환불(REFUND +), 총대 입금(SETTLE +). 커밋은 호출한 쪽에서"""
+    fee = pot.fee_per_person  # 확정 인원(총대 포함) 기준 올림
+    received = 0
+
+    for p in members:
+        p.fee_share = fee
+        p.status = ParticipationStatus.SETTLED.value
+        received += p.item_total + fee
+
+        refund = max(0, p.held_amount - p.item_total - fee)
+        if refund > 0:
+            p.user.balance += refund
+            db.add(
+                LedgerEntry(
+                    user_id=p.user_id,
+                    type=LedgerType.REFUND.value,
+                    pot_id=pot.id,
+                    amount=refund,
+                    balance_after=p.user.balance,
+                )
+            )
+
+    for p in pot.accepted:
+        if p.is_host:
+            p.fee_share = fee
+            p.status = ParticipationStatus.SETTLED.value
+
+    if received > 0:
+        pot.host.balance += received
+        db.add(
+            LedgerEntry(
+                user_id=pot.host_id,
+                type=LedgerType.SETTLE.value,
+                pot_id=pot.id,
+                amount=received,
+                balance_after=pot.host.balance,
+            )
+        )
+
+    pot.status = PotStatus.SETTLED.value
+
+
+def get_settle_entry(db: Session, pot_id: int, user: User) -> LedgerEntry | None:
+    """총대가 이 팟 정산으로 받은 SETTLE 원장 기록 (정산 완료 화면용)"""
+    return db.scalar(
+        select(LedgerEntry).where(
+            LedgerEntry.user_id == user.id,
+            LedgerEntry.pot_id == pot_id,
+            LedgerEntry.type == LedgerType.SETTLE.value,
+        )
+    )

@@ -57,7 +57,8 @@ def ensure_pot_templates():
 
 
 def _future_deadline(hours: int = 3) -> str:
-    dt = datetime.now(timezone.utc) + timedelta(hours=hours)
+    # 화면 입력처럼 한국 시간(KST) 기준 문자열
+    dt = datetime.now(timezone(timedelta(hours=9))) + timedelta(hours=hours)
     return dt.strftime("%Y-%m-%dT%H:%M")
 
 
@@ -766,7 +767,7 @@ def test_join_pot_success_and_writes_hold_ledger(client, db):
         )
     )
     assert hold_entry is not None
-    assert hold_entry.amount == 18000
+    assert hold_entry.amount == -18000  # 잔액이 줄어드므로 음수
     assert hold_entry.balance_after == 82000
 
 
