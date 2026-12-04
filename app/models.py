@@ -1,4 +1,4 @@
-"""DB 테이블 정의: users, ledger, sessions, login_failures"""
+"""DB 테이블 정의: users, ledger, sessions, login_failures, pots, participations, order_items, comments, reports"""
 import enum
 import math  # ← fee_per_person 올림 계산용
 from datetime import datetime, timezone
@@ -156,6 +156,14 @@ class Pot(Base):
     comments: Mapped[list["Comment"]] = relationship(
         back_populates="pot", order_by="Comment.created_at.asc()"
     )
+    reports: Mapped[list["Report"]] = relationship(
+        back_populates="pot", order_by="Report.created_at.asc()"
+    )
+
+    @property
+    def open_reports(self) -> list["Report"]:
+        """처리 중(OPEN)인 문제 신고 목록"""
+        return [r for r in self.reports if r.status == ReportStatus.OPEN.value]
 
     @property
     def accepted(self) -> list["Participation"]:
@@ -301,4 +309,28 @@ class Comment(Base):
 
     # 파이썬 코드나 HTML 템플릿에서 comment.user.nickname 형태로 작성자 닉네임을 바로 꺼내기 위한 연결선 - ot.comments와 양방향 연결
     pot: Mapped[Pot] = relationship(back_populates="comments")
+    user: Mapped[User] = relationship()
+
+
+class ReportStatus(str, enum.Enum):
+    """문제 신고 처리 상태"""
+
+    OPEN = "OPEN"  # 처리 중 (정산 보류)
+    RESOLVED = "RESOLVED"  # 해결
+
+
+class Report(Base):
+    """문제 신고 (신고가 열려 있는 동안 팟 정산 보류)"""
+
+    __tablename__ = "reports"
+
+    id: Mapped[int] = mapped_column(primary_key=True)  # 기본키(PK)
+    pot_id: Mapped[int] = mapped_column(ForeignKey("pots.id"), index=True)  # 대상 팟
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)  # 신고자
+    reason: Mapped[str] = mapped_column(String(300))  # 신고 사유 (미도착·수량 다름·상품 문제·기타)
+    detail: Mapped[str | None] = mapped_column(String(300), nullable=True)  # 자세한 내용 (Figma 26, 선택)
+    status: Mapped[str] = mapped_column(String(20), default=ReportStatus.OPEN.value, index=True)  # 기본값 OPEN
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)  # 신고 시각
+
+    pot: Mapped[Pot] = relationship(back_populates="reports")
     user: Mapped[User] = relationship()

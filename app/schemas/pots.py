@@ -20,6 +20,32 @@ REQUEST_NOTE_MAX = 100
 LINK_MAX = 300
 
 
+REPORT_REASONS = ["미도착", "수량 다름", "상품 문제", "기타"]
+REPORT_DETAIL_MAX = 300
+
+
+class ReportForm(BaseModel):
+    """문제 신고 입력 (26). reason은 사유 칩, detail은 자세한 내용(선택)"""
+    reason: str
+    detail: str | None = None
+
+    @field_validator("reason")
+    @classmethod
+    def check_reason(cls, v: str) -> str:
+        v = (v or "").strip()
+        if v not in REPORT_REASONS:
+            raise ValueError("신고 사유를 골라 주세요")
+        return v
+
+    @field_validator("detail")
+    @classmethod
+    def check_detail(cls, v: str | None) -> str | None:
+        v = (v or "").strip()
+        if len(v) > REPORT_DETAIL_MAX:
+            raise ValueError(f"자세한 내용은 {REPORT_DETAIL_MAX}자 이하로 적어 주세요")
+        return v or None
+
+
 class OrderItemInput(BaseModel):
     """총대 또는 참여자의 개별 주문 항목"""
     name: str

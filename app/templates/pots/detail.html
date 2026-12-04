@@ -91,7 +91,7 @@
   </dl>
 
   <div class="flex flex-col gap-3">
-    <h2 class="text-body font-bold text-ink">댓글 {{ pot.comments|length }}</h2>
+    <h2 class="text-body font-bold text-ink" id="comments">댓글 {{ pot.comments|length }}</h2>
     {% for c in pot.comments %}
     <div class="flex flex-col gap-1">
       <div class="flex items-center gap-1.5">
