@@ -1066,3 +1066,35 @@ def get_settle_entry(db: Session, pot_id: int, user: User) -> LedgerEntry | None
             LedgerEntry.type == LedgerType.SETTLE.value,
         )
     )
+
+# ---------- 댓글 작성 ----------
+COMMENT_MIN_LEN = 1
+COMMENT_MAX_LEN = 300
+
+
+def create_comment(db: Session, pot_id: int, user: User, content: str) -> Comment:
+    """팟 상세 화면 댓글 작성 (존재하지 않는 팟 404, 공백/길이 초과 400)"""
+    pot = db.scalar(select(Pot).where(Pot.id == pot_id))
+    if pot is None:
+        raise PotNotFound
+
+    cleaned = (content or "").strip()
+    if not (COMMENT_MIN_LEN <= len(cleaned) <= COMMENT_MAX_LEN):
+        raise InvalidPotState(
+            f"댓글은 {COMMENT_MIN_LEN}~{COMMENT_MAX_LEN}자 이내로 입력해 주세요"
+        )
+
+    try:
+        comment = Comment(
+            pot_id=pot.id,
+            user_id=user.id,
+            content=cleaned,
+        )
+        db.add(comment)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+
+    db.refresh(comment)
+    return comment
