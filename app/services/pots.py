@@ -6,8 +6,8 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.models import (
     Comment,
-    LedgerEntry,    # 거절 시 REFUND 원장 기록용
-    LedgerType, # REFUND 구분용
+    LedgerEntry,
+    LedgerType,
     OrderItem,
     Participation,
     ParticipationStatus,
@@ -16,7 +16,12 @@ from app.models import (
     PotStatus,
     User,
 )
-from app.schemas.pots import PotCreateForm, PotUpdateForm
+from app.schemas.pots import (
+    ParticipationCreateForm,
+    ParticipationUpdateForm,
+    PotCreateForm,
+    PotUpdateForm,
+)
 
 
 def create_pot(db: Session, host: User, data: PotCreateForm) -> Pot:
@@ -108,6 +113,7 @@ def list_pots(
 
     return list(db.scalars(stmt).unique().all())
 
+
 # 템플릿 변수 약속(my_pot_ids: set[int]) 조회용 함수
 def get_my_pot_ids(db: Session, user: User | None) -> set[int]:
     """로그인한 회원이 신청(수락 대기·확정·수령 확인) 중인 팟 ID 집합 반환"""
@@ -124,6 +130,7 @@ def get_my_pot_ids(db: Session, user: User | None) -> set[int]:
     )
     return set(db.scalars(stmt).all())
 
+
 class PotNotFound(Exception):
     """존재하지 않는 공동구매 팟"""
 
@@ -131,13 +138,27 @@ class PotNotFound(Exception):
 class NotPotHost(Exception):
     """해당 팟의 총대가 아님"""
 
+
 # ← 신청 관리·수락·거절용 예외
 class ParticipationNotFound(Exception):
     """존재하지 않는 참여 신청"""
 
+
 class InvalidParticipationState(Exception):
     """수락·거절할 수 없는 신청 상태 (PENDING 아님)"""
 
+
+# 참여 신청 제출용 예외
+class CannotJoinPot(Exception):
+    """참여 신청 불가 조건 (모집 종료·마감 경과·총대 본인·중복 신청 등)"""
+
+
+class InsufficientPointsError(Exception):
+    """보유 포인트 부족 (shortage 포함)"""
+
+    def __init__(self, shortage: int):
+        self.shortage = shortage
+        super().__init__(f"보유 포인트가 {shortage}P 부족해요")
 
 def get_pot_detail(
     db: Session,
@@ -188,6 +209,129 @@ def get_pot_detail(
     return pot, is_host, my_participation, can_join
 
 
+# 참여 신청 제출 (신규 및 REJECTED/CANCELED 재신청 처리)
+def join_pot(
+    db: Session,
+    pot_id: int,
+    user: User,
+    data: ParticipationCreateForm,
+    image_path: str | None = None,
+) -> Participation:
+    """공동구매 팟 참여 신청 제출:
+    - 모집 중(RECRUITING), 마감 전, 총대 아님, 진행 중 중복 신청 아님 검증
+    - REJECTED·CANCELED 이력이 있으면 기존 레코드 갱신(재신청)
+    - 잔액 >= 주문 합계 + 배송비(최대치) 검증 (부족 시 InsufficientPointsError(shortage))
+    - 단일 트랜잭션으로 잔액 차감 + participations(PENDING) + order_items + ledger(HOLD) 처리
+    """
+    pot_stmt = (
+        select(Pot)
+        .options(
+            joinedload(Pot.host),
+            joinedload(Pot.participations).joinedload(Participation.items),
+        )
+        .where(Pot.id == pot_id)
+    )
+    pot = db.scalars(pot_stmt).unique().first()
+    if pot is None:
+        raise PotNotFound
+
+    if pot.host_id == user.id:
+        raise CannotJoinPot("총대는 본인이 개설한 팟에 참여 신청할 수 없어요")
+
+    if pot.status != PotStatus.RECRUITING.value:
+        raise CannotJoinPot("현재 모집 중인 팟이 아니에요")
+
+    deadline = pot.deadline
+    if deadline.tzinfo is None:
+        deadline = deadline.replace(tzinfo=timezone.utc)
+    if deadline <= datetime.now(timezone.utc):
+        raise CannotJoinPot("모집 마감 시각이 지났어요")
+
+    existing = db.scalar(
+        select(Participation)
+        .options(joinedload(Participation.items))
+        .where(Participation.pot_id == pot.id, Participation.user_id == user.id)
+    )
+    blocked_statuses = {
+        ParticipationStatus.PENDING.value,
+        ParticipationStatus.ACCEPTED.value,
+        ParticipationStatus.CONFIRMED.value,
+        ParticipationStatus.SETTLED.value,
+    }
+    if existing is not None and existing.status in blocked_statuses:
+        raise CannotJoinPot("이미 참여 신청했거나 참여 중인 팟이에요")
+
+    applicant = db.scalar(select(User).where(User.id == user.id))
+    if applicant is None:
+        raise CannotJoinPot("회원 정보를 찾을 수 없어요")
+
+    item_total = sum(item.qty * item.price for item in data.items)
+    held_amount = item_total + pot.delivery_fee
+
+    if applicant.balance < held_amount:
+        raise InsufficientPointsError(shortage=held_amount - applicant.balance)
+
+    try:
+        if existing is not None:
+            # REJECTED 또는 CANCELED 상태인 기존 레코드를 재신청으로 갱신
+            existing.items.clear()
+            db.flush()
+
+            existing.item_total = item_total
+            existing.fee_share = None
+            existing.held_amount = held_amount
+            existing.status = ParticipationStatus.PENDING.value
+            existing.reject_reason = None
+            existing.request_note = data.request_note
+            existing.link = data.link
+            existing.image_path = image_path
+            existing.joined_at = datetime.now(timezone.utc)
+            existing.confirmed_at = None
+            participation = existing
+        else:
+            participation = Participation(
+                pot_id=pot.id,
+                user_id=applicant.id,
+                item_total=item_total,
+                held_amount=held_amount,
+                status=ParticipationStatus.PENDING.value,
+                request_note=data.request_note,
+                link=data.link,
+                image_path=image_path,
+            )
+            db.add(participation)
+            db.flush()
+
+        for item in data.items:
+            db.add(
+                OrderItem(
+                    participation_id=participation.id,
+                    name=item.name,
+                    qty=item.qty,
+                    price=item.price,
+                )
+            )
+
+        applicant.balance -= held_amount
+        db.add(
+            LedgerEntry(
+                user_id=applicant.id,
+                type=LedgerType.HOLD.value,
+                pot_id=pot.id,
+                amount=held_amount,
+                balance_after=applicant.balance,
+            )
+        )
+
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+
+    db.refresh(participation)
+    return participation
+
+
 def has_other_applicants(pot: Pot) -> bool:
     """총대 외에 유효한 참여 신청(취소 제외)이 존재하는지 여부"""
     return any(
@@ -216,6 +360,7 @@ def update_pot(db: Session, pot: Pot, user: User, data: PotUpdateForm) -> Pot:
     db.commit()
     db.refresh(pot)
     return pot
+
 
 # 총대 신청 관리 · 수락 · 거절 로직 ---
 def _get_pot_and_participation_for_host(
@@ -351,4 +496,156 @@ def reject_participation(
 
     db.refresh(participation)
     return participation
-# ---
+
+
+class NotParticipationOwner(Exception):
+    """해당 참여 신청의 작성자가 아님"""
+
+
+def _get_participation_for_owner_pending(
+    db: Session,
+    pot_id: int,
+    participation_id: int,
+    user: User,
+) -> tuple[Pot, Participation, User]:
+    """팟·참여 신청 조회 후 신청자 본인 여부 및 PENDING 상태 검증"""
+    pot_stmt = (
+        select(Pot)
+        .options(
+            joinedload(Pot.host),
+            joinedload(Pot.participations).joinedload(Participation.user),
+            joinedload(Pot.participations).joinedload(Participation.items),
+        )
+        .where(Pot.id == pot_id)
+    )
+    pot = db.scalars(pot_stmt).unique().first()
+    if pot is None:
+        raise PotNotFound
+
+    part_stmt = (
+        select(Participation)
+        .options(
+            joinedload(Participation.user),
+            joinedload(Participation.items),
+        )
+        .where(
+            Participation.id == participation_id,
+            Participation.pot_id == pot.id,
+        )
+    )
+    participation = db.scalars(part_stmt).unique().first()
+    if participation is None:
+        raise ParticipationNotFound
+
+    if participation.user_id != user.id:
+        raise NotParticipationOwner
+
+    if participation.status != ParticipationStatus.PENDING.value:
+        raise InvalidParticipationState
+
+    applicant = db.scalar(select(User).where(User.id == participation.user_id))
+    if applicant is None:
+        raise ParticipationNotFound
+
+    return pot, participation, applicant
+
+
+def update_participation(
+    db: Session,
+    pot_id: int,
+    participation_id: int,
+    user: User,
+    data: ParticipationUpdateForm,
+) -> Participation:
+    """총대 수락 전(PENDING) 단계에서 참여자가 주문 항목·요청사항·상품 링크를 수정"""
+    pot, participation, applicant = _get_participation_for_owner_pending(
+        db, pot_id, participation_id, user
+    )
+
+    new_item_total = sum(item.qty * item.price for item in data.items)
+    # 기존 배송비 여유분 비율/차액을 유지하되 주문 합계 기준으로 보류 포인트 조정
+    prev_held = participation.held_amount
+    prev_item_total = participation.item_total
+    extra_held = max(0, prev_held - prev_item_total)
+    new_held_amount = new_item_total + extra_held
+    diff = new_held_amount - prev_held
+
+    try:
+        if diff > 0 and applicant.balance < diff:
+            raise ValueError("보유 포인트가 부족해요")
+
+        participation.items.clear()
+        db.flush()
+
+        for item in data.items:
+            participation.items.append(
+                OrderItem(
+                    name=item.name,
+                    qty=item.qty,
+                    price=item.price,
+                )
+            )
+
+        participation.item_total = new_item_total
+        participation.held_amount = new_held_amount
+        participation.request_note = data.request_note
+        participation.link = data.link
+
+        if diff != 0:
+            applicant.balance -= diff
+            db.add(
+                LedgerEntry(
+                    user_id=applicant.id,
+                    type=(
+                        LedgerType.REFUND.value
+                        if diff < 0
+                        else LedgerType.HOLD.value
+                    ),
+                    pot_id=pot.id,
+                    amount=abs(diff),
+                    balance_after=applicant.balance,
+                )
+            )
+
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+
+    db.refresh(participation)
+    return participation
+
+
+def cancel_participation(
+    db: Session,
+    pot_id: int,
+    participation_id: int,
+    user: User,
+) -> Participation:
+    """총대 수락 전(PENDING) 단계에서 참여 신청을 취소(CANCELED)하고 보관 포인트 환불 및 REFUND 원장 기록"""
+    pot, participation, applicant = _get_participation_for_owner_pending(
+        db, pot_id, participation_id, user
+    )
+
+    try:
+        participation.status = ParticipationStatus.CANCELED.value
+
+        if participation.held_amount > 0:
+            applicant.balance += participation.held_amount
+            db.add(
+                LedgerEntry(
+                    user_id=applicant.id,
+                    type=LedgerType.REFUND.value,
+                    pot_id=pot.id,
+                    amount=participation.held_amount,
+                    balance_after=applicant.balance,
+                )
+            )
+
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+
+    db.refresh(participation)
+    return participation

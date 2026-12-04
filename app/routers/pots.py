@@ -1,5 +1,9 @@
 """공동구매 팟 화면·폼 라우터 (/pots)"""
-from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
+import shutil
+from pathlib import Path
+from uuid import uuid4
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
@@ -8,7 +12,13 @@ from app.core.csrf import verify_csrf
 from app.database import get_db
 from app.dependencies import get_current_user, require_login
 from app.models import Pot, PotCategory, User
-from app.schemas.pots import OrderItemInput, ParticipationUpdateForm, PotCreateForm, PotUpdateForm
+from app.schemas.pots import (
+    OrderItemInput,
+    ParticipationCreateForm,
+    ParticipationUpdateForm,
+    PotCreateForm,
+    PotUpdateForm,
+)
 from app.services import pots as pot_service
 from app.templating import render
 
@@ -673,6 +683,174 @@ def leave_pot(
         raise HTTPException(status_code=400, detail=str(e))
 
     return RedirectResponse(f"/pots/{pot_id}", status_code=303)
+    
+# ---------- 참여 신청 제출 ----------
+UPLOAD_DIR = Path("uploads/participations")
+
+
+def _save_join_photo(photo: UploadFile | None) -> str | None:
+    if photo is None or not photo.filename:
+        return None
+    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    ext = Path(photo.filename).suffix.lower()
+    if ext not in {".jpg", ".jpeg", ".png", ".gif", ".webp"}:
+        ext = ".jpg"
+    filename = f"{uuid4().hex}{ext}"
+    dest = UPLOAD_DIR / filename
+    with dest.open("wb") as buffer:
+        shutil.copyfileobj(photo.file, buffer)
+    return f"/uploads/participations/{filename}"
+
+
+def _render_join_page(
+    request: Request,
+    user: User,
+    pot: Pot,
+    status: int = 200,
+    errors: dict[str, str] | None = None,
+    values: dict | None = None,
+    shortage: int = 0,
+):
+    form_values = (
+        dict(values)
+        if values is not None
+        else {
+            "items": [{"name": "", "qty": 1, "price": ""}],
+            "request_note": "",
+            "link": "",
+        }
+    )
+    if not form_values.get("items"):
+        form_values["items"] = [{"name": "", "qty": 1, "price": ""}]
+
+    return render(
+        request,
+        "pots/join.html",
+        {
+            "user": user,
+            "active_tab": "home",
+            "pot": pot,
+            "editing": False,
+            "shortage": shortage,
+            "values": form_values,
+            "errors": errors or {},
+        },
+        status_code=status,
+    )
+
+
+@router.get("/{pot_id}/join", summary="참여 신청 화면", response_class=HTMLResponse)
+def join_pot_page(
+    pot_id: int,
+    request: Request,
+    user: User = Depends(require_login),
+    db: Session = Depends(get_db),
+):
+    try:
+        pot, is_host, my_participation, can_join = pot_service.get_pot_detail(db, pot_id, user)
+    except pot_service.PotNotFound:
+        raise HTTPException(status_code=404, detail="존재하지 않는 팟이에요")
+
+    if is_host:
+        raise HTTPException(status_code=400, detail="총대는 본인이 개설한 팟에 참여 신청할 수 없어요")
+    if my_participation is not None:
+        raise HTTPException(status_code=400, detail="이미 참여 신청했거나 참여 중인 팟이에요")
+    if not can_join:
+        raise HTTPException(status_code=400, detail="현재 참여 신청할 수 없는 팟이에요")
+
+    return _render_join_page(request, user, pot)
+
+
+@router.post(
+    "/{pot_id}/join",
+    dependencies=[Depends(verify_csrf)],
+    summary="참여 신청 제출 처리",
+    response_class=HTMLResponse,
+    status_code=303,
+)
+def join_pot(
+    pot_id: int,
+    request: Request,
+    request_note: str = Form(""),
+    link: str = Form(""),
+    item_name: list[str] = Form([], description="주문 상품명 목록"),
+    item_qty: list[str] = Form([], description="주문 수량 목록 (1개 이상)"),
+    item_price: list[str] = Form([], description="주문 단가 목록 (100원 이상)"),
+    photo: UploadFile | None = File(None),
+    user: User = Depends(require_login),
+    db: Session = Depends(get_db),
+):
+    try:
+        pot, _, _, _ = pot_service.get_pot_detail(db, pot_id, user)
+    except pot_service.PotNotFound:
+        raise HTTPException(status_code=404, detail="존재하지 않는 팟이에요")
+
+    raw_items: list[dict] = []
+    parsed_items: list[OrderItemInput] = []
+    errors: dict[str, str] = {}
+
+    row_count = max(len(item_name), len(item_qty), len(item_price))
+    for i in range(row_count):
+        n = item_name[i] if i < len(item_name) else ""
+        q_str = item_qty[i] if i < len(item_qty) else "1"
+        p_str = item_price[i] if i < len(item_price) else ""
+
+        if not n.strip() and not q_str.strip() and not p_str.strip():
+            continue
+
+        raw_items.append({"name": n, "qty": q_str, "price": p_str})
+        try:
+            parsed_items.append(OrderItemInput(name=n, qty=int(q_str), price=int(p_str)))
+        except ValidationError as e:
+            errors["items"] = _msg(e.errors()[0])
+        except ValueError:
+            errors["items"] = "주문 항목의 수량과 단가는 숫자로 입력해 주세요"
+
+    values = {
+        "items": raw_items,
+        "request_note": request_note,
+        "link": link,
+    }
+
+    if errors:
+        return _render_join_page(request, user, pot, status=400, errors=errors, values=values)
+
+    try:
+        data = ParticipationCreateForm(
+            items=parsed_items,
+            request_note=request_note,
+            link=link,
+        )
+    except ValidationError as e:
+        for err in e.errors():
+            errors[str(err["loc"][0]) if err["loc"] else "items"] = _msg(err)
+        return _render_join_page(request, user, pot, status=400, errors=errors, values=values)
+
+    image_path = _save_join_photo(photo)
+
+    try:
+        pot_service.join_pot(db, pot_id, user, data, image_path=image_path)
+    except pot_service.CannotJoinPot as e:
+        return _render_join_page(
+            request,
+            user,
+            pot,
+            status=400,
+            errors={"join": str(e)},
+            values=values,
+        )
+    except pot_service.InsufficientPointsError as e:
+        return _render_join_page(
+            request,
+            user,
+            pot,
+            status=400,
+            errors={"balance": str(e)},
+            values=values,
+            shortage=e.shortage,
+        )
+
+    return RedirectResponse(f"/pots/{pot_id}/joined", status_code=303)
 
 # ---------- 팟 상세 조회 (정적 경로 /new 보다 아래에 배치) ----------
 @router.get("/{pot_id}", summary="팟 상세 조회 화면", response_class=HTMLResponse)
