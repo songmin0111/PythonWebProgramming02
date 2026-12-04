@@ -685,7 +685,7 @@ def test_cancel_participation_refunds_held_points_and_writes_refund_ledger(clien
         token_from=f"/pots/{pot.id}/leave",
     )
     assert res.status_code == 303
-    assert res.headers["location"] == f"/pots/{pot.id}"
+    assert res.headers["location"] == f"/pots/{pot.id}/canceled"
 
     db.refresh(part)
     db.refresh(member)
