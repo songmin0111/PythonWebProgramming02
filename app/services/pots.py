@@ -357,7 +357,7 @@ def join_pot(
                 user_id=applicant.id,
                 type=LedgerType.HOLD.value,
                 pot_id=pot.id,
-                amount=held_amount,
+                amount=-held_amount,  # 잔액이 줄어드므로 음수
                 balance_after=applicant.balance,
             )
         )
@@ -641,7 +641,7 @@ def update_participation(
                         else LedgerType.HOLD.value
                     ),
                     pot_id=pot.id,
-                    amount=abs(diff),
+                    amount=-diff,  # 원장 부호: 늘면 +, 줄면 -
                     balance_after=applicant.balance,
                 )
             )

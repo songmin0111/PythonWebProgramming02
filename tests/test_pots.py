@@ -766,7 +766,7 @@ def test_join_pot_success_and_writes_hold_ledger(client, db):
         )
     )
     assert hold_entry is not None
-    assert hold_entry.amount == 18000
+    assert hold_entry.amount == -18000  # 잔액이 줄어드므로 음수
     assert hold_entry.balance_after == 82000
 
 
