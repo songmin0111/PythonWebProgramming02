@@ -1,5 +1,6 @@
 """공동구매 팟 화면·폼 라우터 (/pots)"""
 import shutil
+from datetime import datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
 
@@ -20,7 +21,7 @@ from app.schemas.pots import (
     PotUpdateForm,
 )
 from app.services import pots as pot_service
-from app.templating import render
+from app.templating import KST, render
 
 router = APIRouter(prefix="/pots", tags=["공동구매 팟 (화면)"])
 
@@ -107,7 +108,10 @@ def _form_page(
 
 @router.get("/new", summary="팟 만들기 화면", response_class=HTMLResponse)
 def new_pot_page(request: Request, user: User = Depends(require_login)):
-    return _form_page(request, user)
+    # 모집 마감 기본값: 지금(KST)부터 2시간 뒤 정각. 빈 칸의 "연도-월-일 --:--" 대신 실제 시각을 보여 줌
+    now_kst = datetime.now(KST)
+    default_deadline = (now_kst + timedelta(hours=2)).replace(minute=0, second=0, microsecond=0)
+    return _form_page(request, user, values={"deadline": f"{default_deadline:%Y-%m-%dT%H:%M}"})
 
 
 @router.post(

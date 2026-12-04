@@ -67,12 +67,10 @@
     <p class="text-small text-ink-mute">신청한 사람이 있어서 목표 금액, 배송비, 무료배달 기준은 바꿀 수 없어요.</p>
     {% endif %}
 
-    <div class="flex gap-3">
-      {{ field("deadline", "모집 마감", values.get("deadline", pot.deadline|datetime_local if pot else ""),
-      errors.get("deadline"), type="datetime-local") }}
-      {{ field("pickup_place", "수령 장소", values.get("pickup_place", pot.pickup_place if pot else ""),
-      errors.get("pickup_place")) }}
-    </div>
+    {{ field("deadline", "모집 마감", values.get("deadline", pot.deadline|datetime_local if pot else ""),
+    errors.get("deadline"), type="datetime-local") }}
+    {{ field("pickup_place", "수령 장소", values.get("pickup_place", pot.pickup_place if pot else ""),
+    errors.get("pickup_place"), placeholder="예: 가온1관 1층 로비") }}
 
     {% if not editing %}
     <p class="text-body font-semibold text-ink">내 주문</p>
