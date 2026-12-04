@@ -754,6 +754,53 @@ def order_pot(db: Session, pot_id: int, user: User) -> Pot:
     db.refresh(pot)
     return pot
 
+# ---------- 주문 완료 ----------
+def order_pot(db: Session, pot_id: int, user: User) -> Pot:
+    """총대가 배달앱 주문 후 주문 완료(RECRUITING → ORDERED).
+    남아 있는 수락 대기(PENDING) 신청은 REFUNDED로 바꾸고 보관 포인트를 환불(REFUND +)"""
+    stmt = (
+        select(Pot)
+        .options(
+            joinedload(Pot.host),
+            joinedload(Pot.participations).joinedload(Participation.user),
+        )
+        .where(Pot.id == pot_id)
+    )
+    pot = db.scalars(stmt).unique().first()
+    if pot is None:
+        raise PotNotFound
+    if pot.host_id != user.id:
+        raise NotPotHost
+    if pot.status != PotStatus.RECRUITING.value:
+        raise InvalidPotState("모집 중인 팟만 주문 완료할 수 있어요")
+    if pot.accepted_total < pot.goal_amount:
+        raise InvalidPotState("확정 합계가 목표 금액을 채워야 주문할 수 있어요")
+
+    try:
+        for p in pot.pending:
+            p.status = ParticipationStatus.REFUNDED.value
+            if p.held_amount > 0:
+                p.user.balance += p.held_amount
+                db.add(
+                    LedgerEntry(
+                        user_id=p.user_id,
+                        type=LedgerType.REFUND.value,
+                        pot_id=pot.id,
+                        amount=p.held_amount,
+                        balance_after=p.user.balance,
+                    )
+                )
+        pot.status = PotStatus.ORDERED.value
+        pot.ordered_at = datetime.now(timezone.utc)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+
+    db.refresh(pot)
+    return pot
+
+
 # ---------- 수령 확인 · 자동 정산 ----------
 def confirm_receipt(db: Session, pot_id: int, user: User) -> Pot:
     """참여자가 수령 확인(ACCEPTED → CONFIRMED). 총대를 뺀 확정 참여자가 모두 확인하면 같은 트랜잭션에서 정산"""
