@@ -14,8 +14,10 @@ PICKUP_PLACE_MIN, PICKUP_PLACE_MAX = 1, 100
 # 화면의 datetime-local 입력은 시간대가 없으므로 한국 시간(KST)으로 보고 UTC로 바꿔 저장
 KST = timezone(timedelta(hours=9))
 ITEM_NAME_MIN, ITEM_NAME_MAX = 1, 100
-QTY_MIN = 1
+QTY_MIN, QTY_MAX = 1, 99
 PRICE_MIN = 100
+# 금액 칸 최대값: 너무 큰 숫자는 DB(SQLite 정수 범위)에 넣을 때 500 오류가 나므로 미리 막음
+AMOUNT_MAX = 10_000_000
 REQUEST_NOTE_MAX = 100
 LINK_MAX = 300
 
@@ -65,6 +67,8 @@ class OrderItemInput(BaseModel):
     def _qty(cls, v: int) -> int:
         if v < QTY_MIN:
             raise ValueError("수량을 1개 이상 입력해 주세요")
+        if v > QTY_MAX:
+            raise ValueError(f"수량은 {QTY_MAX}개까지 입력할 수 있어요")
         return v
 
     @field_validator("price")
@@ -72,6 +76,8 @@ class OrderItemInput(BaseModel):
     def _price(cls, v: int) -> int:
         if v < PRICE_MIN:
             raise ValueError("상품 단가는 100원 이상이어야 해요")
+        if v > AMOUNT_MAX:
+            raise ValueError("상품 단가는 1,000만 원 이하로 입력해 주세요")
         return v
 
 
@@ -124,6 +130,8 @@ class PotCreateForm(BaseModel):
     def _goal_amount(cls, v: int) -> int:
         if v <= 0:
             raise ValueError("목표 금액은 0원보다 커야 해요")
+        if v > AMOUNT_MAX:
+            raise ValueError("목표 금액은 1,000만 원 이하로 입력해 주세요")
         return v
 
     @field_validator("delivery_fee")
@@ -131,6 +139,8 @@ class PotCreateForm(BaseModel):
     def _delivery_fee(cls, v: int) -> int:
         if v < 0:
             raise ValueError("배송비는 0원 이상이어야 해요")
+        if v > AMOUNT_MAX:
+            raise ValueError("배송비는 1,000만 원 이하로 입력해 주세요")
         return v
 
     @field_validator("free_delivery_min")
@@ -138,6 +148,8 @@ class PotCreateForm(BaseModel):
     def _free_delivery_min(cls, v: int | None) -> int | None:
         if v is not None and v <= 0:
             raise ValueError("무료배달 기준 금액은 0원보다 커야 해요")
+        if v is not None and v > AMOUNT_MAX:
+            raise ValueError("무료배달 기준 금액은 1,000만 원 이하로 입력해 주세요")
         return v
 
     @field_validator("pickup_place")
@@ -220,6 +232,8 @@ class PotUpdateForm(BaseModel):
     def _goal_amount(cls, v: int) -> int:
         if v <= 0:
             raise ValueError("목표 금액은 0원보다 커야 해요")
+        if v > AMOUNT_MAX:
+            raise ValueError("목표 금액은 1,000만 원 이하로 입력해 주세요")
         return v
 
     @field_validator("delivery_fee")
@@ -227,6 +241,8 @@ class PotUpdateForm(BaseModel):
     def _delivery_fee(cls, v: int) -> int:
         if v < 0:
             raise ValueError("배송비는 0원 이상이어야 해요")
+        if v > AMOUNT_MAX:
+            raise ValueError("배송비는 1,000만 원 이하로 입력해 주세요")
         return v
 
     @field_validator("free_delivery_min")
@@ -234,6 +250,8 @@ class PotUpdateForm(BaseModel):
     def _free_delivery_min(cls, v: int | None) -> int | None:
         if v is not None and v <= 0:
             raise ValueError("무료배달 기준 금액은 0원보다 커야 해요")
+        if v is not None and v > AMOUNT_MAX:
+            raise ValueError("무료배달 기준 금액은 1,000만 원 이하로 입력해 주세요")
         return v
 
     @field_validator("pickup_place")

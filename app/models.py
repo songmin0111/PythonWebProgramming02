@@ -67,16 +67,14 @@ class LedgerEntry(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
     type: Mapped[LedgerType] = mapped_column(String(20))
-    pot_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # 관련 공동구매(없으면 NULL)
+    pot_id: Mapped[int | None] = mapped_column(ForeignKey("pots.id"), nullable=True, index=True)  # 관련 공동구매(없으면 NULL)
     amount: Mapped[int] = mapped_column(Integer)  # 늘면 +, 줄면 -
     balance_after: Mapped[int] = mapped_column(Integer)  # 변동 직후 잔액
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
     user: Mapped[User] = relationship(back_populates="ledger_entries")
-    # 원장 목록에 팟 제목을 보여주기 위한 연결 (pot_id는 FK 없는 정수라 조인 조건을 직접 지정)
-    pot: Mapped["Pot | None"] = relationship(
-        primaryjoin="foreign(LedgerEntry.pot_id) == Pot.id", viewonly=True
-    )
+    # 원장 목록에 팟 제목을 보여주기 위한 연결 (읽기 전용)
+    pot: Mapped["Pot | None"] = relationship(viewonly=True)
 
 
 @event.listens_for(LedgerEntry, "before_update")
@@ -144,7 +142,8 @@ class Pot(Base):
     pickup_place: Mapped[str] = mapped_column(String(100))
     deadline: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)  # (※ index=True는 선택)
     status: Mapped[str] = mapped_column(String(20), default=PotStatus.RECRUITING.value, index=True)  # 기본값 RECRUITING
-    recruited_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    # 목표 금액을 처음 채운 시각 (신청 수락 또는 총대 주문만으로 채웠을 때 기록, 그 전에는 NULL)
+    recruited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     ordered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     arrived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)

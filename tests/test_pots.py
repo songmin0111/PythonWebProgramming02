@@ -449,7 +449,8 @@ def test_accept_participation_records_recruited_at_and_blocks_non_pending(client
         token_from="/pots/new",
     )
     pot = db.scalar(select(Pot))
-    before_recruited_at = pot.recruited_at
+    # 목표 금액을 채우기 전이라 모집 완료 시각은 비어 있음
+    assert pot.recruited_at is None
 
     signup(client, school_email="member12@duksung.ac.kr", nickname="참여덕새")
     member = db.scalar(select(User).where(User.school_email == "member12@duksung.ac.kr"))
@@ -480,7 +481,6 @@ def test_accept_participation_records_recruited_at_and_blocks_non_pending(client
     db.refresh(pot)
     assert part.status == ParticipationStatus.ACCEPTED.value
     assert pot.recruited_at is not None
-    assert pot.recruited_at >= before_recruited_at
 
     # 이미 ACCEPTED된 신청을 다시 수락하거나 거절하려 하면 400
     assert (

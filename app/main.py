@@ -6,7 +6,7 @@ from fastapi.staticfiles import StaticFiles
 from app import models  # noqa: F401  (모델을 불러와야 Base가 표를 알아요)
 from app.database import Base, engine
 from app.dependencies import LoginRequired, login_required_handler
-from app.routers import api, auth, me, pots, wallet
+from app.routers import api, auth, me, pots, uploads, wallet
 
 
 @asynccontextmanager
@@ -37,6 +37,7 @@ app.include_router(auth.router)
 app.include_router(pots.router)
 app.include_router(wallet.router)
 app.include_router(me.router)
+app.include_router(uploads.router)
 app.include_router(api.router)
 app.mount("/static", StaticFiles(directory="app/static"), name="static")
 

@@ -1,5 +1,4 @@
 """공동구매 팟 화면·폼 라우터 (/pots)"""
-import shutil
 from datetime import datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
@@ -9,6 +8,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.csrf import verify_csrf
 from app.database import get_db
 from app.dependencies import get_current_user, require_login
@@ -777,21 +777,52 @@ def leave_pot(
     return RedirectResponse(f"/pots/{pot_id}/canceled", status_code=303)
     
 # ---------- 참여 신청 제출 ----------
-UPLOAD_DIR = Path("uploads/participations")
+PHOTO_EXTS = {".jpg", ".jpeg", ".png", ".gif", ".webp"}
+PHOTO_MAX_BYTES = 5 * 1024 * 1024  # 5MB
+
+
+class InvalidPhoto(Exception):
+    """올릴 수 없는 사진 (확장자, 크기, 이미지 아님)"""
+
+
+def upload_dir() -> Path:
+    """참여 신청 사진 폴더. Docker에서는 UPLOAD_DIR=/data/uploads (appuser가 쓸 수 있는 볼륨)"""
+    return Path(get_settings().upload_dir) / "participations"
+
+
+def _is_image(head: bytes) -> bool:
+    """파일 앞부분(매직 넘버)으로 실제 이미지인지 확인 (확장자만 바꾼 파일 차단)"""
+    return (
+        head.startswith(bytes.fromhex("ffd8ff"))  # JPEG
+        or head.startswith(bytes.fromhex("89504e470d0a1a0a"))  # PNG
+        or head[:6] in (b"GIF87a", b"GIF89a")  # GIF
+        or (head[:4] == b"RIFF" and head[8:12] == b"WEBP")  # WEBP
+    )
 
 
 def _save_join_photo(photo: UploadFile | None) -> str | None:
+    """사진을 검사해 저장하고 화면용 주소(/uploads/participations/파일명)를 돌려줌. 사진이 없으면 None"""
     if photo is None or not photo.filename:
         return None
-    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     ext = Path(photo.filename).suffix.lower()
-    if ext not in {".jpg", ".jpeg", ".png", ".gif", ".webp"}:
-        ext = ".jpg"
+    if ext not in PHOTO_EXTS:
+        raise InvalidPhoto("사진은 jpg, png, gif, webp 파일만 올릴 수 있어요")
+    data = photo.file.read(PHOTO_MAX_BYTES + 1)
+    if len(data) > PHOTO_MAX_BYTES:
+        raise InvalidPhoto("사진은 5MB 이하로 올려 주세요")
+    if not _is_image(data[:12]):
+        raise InvalidPhoto("이미지 파일만 올릴 수 있어요")
+    folder = upload_dir()
+    folder.mkdir(parents=True, exist_ok=True)
     filename = f"{uuid4().hex}{ext}"
-    dest = UPLOAD_DIR / filename
-    with dest.open("wb") as buffer:
-        shutil.copyfileobj(photo.file, buffer)
+    (folder / filename).write_bytes(data)
     return f"/uploads/participations/{filename}"
+
+
+def _delete_join_photo(image_path: str | None) -> None:
+    """신청이 실패하면 방금 저장한 사진을 지움"""
+    if image_path:
+        (upload_dir() / Path(image_path).name).unlink(missing_ok=True)
 
 
 def _render_join_page(
@@ -918,11 +949,15 @@ def join_pot(
             errors[str(err["loc"][0]) if err["loc"] else "items"] = _msg(err)
         return _render_join_page(request, user, pot, status=400, errors=errors, values=values)
 
-    image_path = _save_join_photo(photo)
+    try:
+        image_path = _save_join_photo(photo)
+    except InvalidPhoto as e:
+        return _render_join_page(request, user, pot, status=400, errors={"photo": str(e)}, values=values)
 
     try:
         pot_service.join_pot(db, pot_id, user, data, image_path=image_path)
     except pot_service.CannotJoinPot as e:
+        _delete_join_photo(image_path)
         return _render_join_page(
             request,
             user,
@@ -932,6 +967,7 @@ def join_pot(
             values=values,
         )
     except pot_service.InsufficientPointsError as e:
+        _delete_join_photo(image_path)
         return _render_join_page(
             request,
             user,

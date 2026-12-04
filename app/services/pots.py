@@ -44,6 +44,8 @@ def create_pot(db: Session, host: User, data: PotCreateForm) -> Pot:
             pickup_place=data.pickup_place,
             deadline=data.deadline,
             status=PotStatus.RECRUITING.value,
+            # 총대 주문만으로 목표 금액을 채우면 바로 모집 완료 시각 기록
+            recruited_at=datetime.now(timezone.utc) if item_total >= data.goal_amount else None,
         )
         db.add(pot)
         db.flush()  # pot.id 확보 (커밋 전)
@@ -379,11 +381,14 @@ def join_pot(
 
 
 def has_other_applicants(pot: Pot) -> bool:
-    """총대 외에 유효한 참여 신청(취소 제외)이 존재하는지 여부"""
-    return any(
-        p.user_id != pot.host_id and p.status != ParticipationStatus.CANCELED.value
-        for p in pot.participations
-    )
+    """총대 외에 살아 있는 참여 신청(수락 대기·확정·수령 확인)이 있는지 여부.
+    거절·취소·환불된 신청은 포인트를 이미 돌려받았으므로 세지 않음"""
+    active = {
+        ParticipationStatus.PENDING.value,
+        ParticipationStatus.ACCEPTED.value,
+        ParticipationStatus.CONFIRMED.value,
+    }
+    return any(p.user_id != pot.host_id and p.status in active for p in pot.participations)
 
 
 def update_pot(db: Session, pot: Pot, user: User, data: PotUpdateForm) -> Pot:
@@ -482,6 +487,8 @@ def accept_participation(
 ) -> Participation:
     """총대가 PENDING 신청을 수락(ACCEPTED)하고, 목표 금액 최초 달성 시 recruited_at 기록"""
     pot, participation = _get_pot_and_participation_for_host(db, pot_id, participation_id, user)
+    if pot.status != PotStatus.RECRUITING.value:
+        raise InvalidParticipationState("모집 중인 팟의 신청만 수락할 수 있어요")
 
     prev_total = pot.accepted_total
     was_goal_met = prev_total >= pot.goal_amount

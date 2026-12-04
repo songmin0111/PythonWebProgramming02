@@ -17,6 +17,7 @@ class Settings:
     cookie_secure: bool  # HTTPS에서만 쿠키를 보낼지 (배포 시 True)
     toss_client_key: str  # 토스페이먼츠 테스트 클라이언트 키 (결제창 SDK용, 화면에 노출돼도 됨)
     toss_secret_key: str  # 토스페이먼츠 테스트 시크릿 키 (승인 API용, 서버에서만 사용)
+    upload_dir: str  # 참여 신청 사진 저장 폴더 (Docker에서는 /data 볼륨 아래)
 
 
 @lru_cache
@@ -32,4 +33,5 @@ def get_settings() -> Settings:
         # 키가 없으면 충전 화면에서 결제 버튼을 막고 안내만 보여 줌
         toss_client_key=os.environ.get("TOSS_CLIENT_KEY", ""),
         toss_secret_key=os.environ.get("TOSS_SECRET_KEY", ""),
+        upload_dir=os.environ.get("UPLOAD_DIR", "uploads"),
     )

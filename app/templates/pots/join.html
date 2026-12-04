@@ -88,8 +88,9 @@
     <label
       class="flex size-18 cursor-pointer flex-col items-center justify-center rounded-search border-[1.5px] border-dashed border-line text-caption font-medium text-ink-mute">
       <span>+ 사진</span>
-      <input class="sr-only" type="file" name="photo" accept="image/*">
+      <input class="sr-only" type="file" name="photo" accept="image/jpeg,image/png,image/gif,image/webp">
     </label>
+    {% if errors.get("photo") %}<p class="error-text">{{ errors["photo"] }}</p>{% endif %}
 
     <div class="summary-box bg-primary-soft">
       <div class="summary-row"><span class="text-ink-sub">내 주문 합계</span><span class="font-medium text-ink"
