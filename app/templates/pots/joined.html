@@ -35,7 +35,11 @@
     <p class="w-full text-small text-ink-mute">포인트는 바로 돌려드렸어요. 가격을 맞춰서 다시 신청할 수 있어요.</p>
 
   {% else %}
-    <div class="status-icon bg-accent-soft text-ink">…</div>
+    {# 수락 대기: 시계 아이콘 ("…" 글자는 큰 글씨에서 굵은 점으로 깨져 보여서 SVG로 그림) #}
+    <div class="status-icon bg-accent-soft text-ink" aria-hidden="true">
+      <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+        stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+    </div>
     <h1 class="text-large font-bold text-ink">신청했어요</h1>
     <p class="text-body-sm text-ink-sub">총대가 확인하면 확정돼요</p>
     <div class="summary-box w-full">
