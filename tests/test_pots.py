@@ -972,3 +972,82 @@ def test_pot_joined_page_renders_pending_accepted_and_rejected(client, db):
     assert "메뉴 품절" in res_rejected.text
     assert "100,000P" in res_rejected.text
     assert "다시 신청하기" in res_rejected.text
+
+# ---------- 10. 도착 알리기 (POST /pots/{pot_id}/arrive) ----------
+def test_arrive_pot_requires_login_404_and_non_host_403(client, db):
+    # 1) 비로그인 요청 시 차단 확인 (CSRF 선검증 시 403, 인증 리다이렉트 시 303)
+    res_unauth = client.post("/pots/1/arrive", data={})
+    assert res_unauth.status_code in (303, 403)
+    if res_unauth.status_code == 303:
+        assert "/login" in res_unauth.headers["location"]
+
+    # 총대 팟 생성
+    signup(client, school_email="host1234@duksung.ac.kr", nickname="총대덕새")
+    login(client, email="host1234@duksung.ac.kr")
+    post_form(
+        client,
+        "/pots",
+        _valid_pot_form(title="도착 테스트 팟", goal_amount="20000", delivery_fee="3000"),
+        token_from="/pots/new",
+    )
+    pot = db.scalar(select(Pot))
+    pot.status = PotStatus.ORDERED.value
+    db.commit()
+
+    # 2) 존재하지 않는 팟 요청 시 404
+    res_404 = post_form(client, "/pots/99999/arrive", {}, token_from="/pots/new")
+    assert res_404.status_code == 404
+
+    # 3) 총대가 아닌 다른 회원 요청 시 403 및 상태·arrived_at 미변경 확인
+    signup(client, school_email="member12@duksung.ac.kr", nickname="참여덕새")
+    login(client, email="member12@duksung.ac.kr")
+    res_403 = post_form(client, f"/pots/{pot.id}/arrive", {}, token_from="/pots/new")
+    assert res_403.status_code == 403
+
+    db.refresh(pot)
+    assert pot.status == PotStatus.ORDERED.value
+    assert pot.arrived_at is None
+
+
+def test_arrive_pot_blocks_non_ordered_status_400(client, db):
+    signup(client, school_email="host1234@duksung.ac.kr", nickname="총대덕새")
+    login(client, email="host1234@duksung.ac.kr")
+    post_form(
+        client,
+        "/pots",
+        _valid_pot_form(title="모집중 도착 차단 팟", goal_amount="20000", delivery_fee="3000"),
+        token_from="/pots/new",
+    )
+    pot = db.scalar(select(Pot))
+    assert pot.status == PotStatus.RECRUITING.value
+
+    # ORDERED 상태가 아닐 때 요청하면 400 거부
+    res = post_form(client, f"/pots/{pot.id}/arrive", {}, token_from="/pots/new")
+    assert res.status_code == 400
+
+    db.refresh(pot)
+    assert pot.status == PotStatus.RECRUITING.value
+    assert pot.arrived_at is None
+
+
+def test_arrive_pot_success_updates_status_and_arrived_at(client, db):
+    signup(client, school_email="host1234@duksung.ac.kr", nickname="총대덕새")
+    login(client, email="host1234@duksung.ac.kr")
+    post_form(
+        client,
+        "/pots",
+        _valid_pot_form(title="도착 완료 테스트 팟", goal_amount="20000", delivery_fee="3000"),
+        token_from="/pots/new",
+    )
+    pot = db.scalar(select(Pot))
+    pot.status = PotStatus.ORDERED.value
+    pot.arrived_at = None
+    db.commit()
+
+    res = post_form(client, f"/pots/{pot.id}/arrive", {}, token_from="/pots/new")
+    assert res.status_code == 303
+    assert res.headers["location"] == f"/pots/{pot.id}/requests"
+
+    db.refresh(pot)
+    assert pot.status == PotStatus.ARRIVED.value
+    assert pot.arrived_at is not None

@@ -159,7 +159,9 @@ class InsufficientPointsError(Exception):
     def __init__(self, shortage: int):
         self.shortage = shortage
         super().__init__(f"보유 포인트가 {shortage}P 부족해요")
-
+class InvalidPotState(Exception):
+    """현재 팟 상태에서 수행할 수 없는 동작"""
+    
 def get_pot_detail(
     db: Session,
     pot_id: int,
@@ -686,3 +688,34 @@ def cancel_participation(
 
     db.refresh(participation)
     return participation
+
+def arrive_pot(db: Session, pot_id: int, user: User) -> Pot:
+    """총대가 주문 완료(ORDERED) 상태인 팟의 도착을 알리고 수령 확인 대기(ARRIVED)로 전환"""
+    stmt = (
+        select(Pot)
+        .options(
+            joinedload(Pot.host),
+            joinedload(Pot.participations).joinedload(Participation.user),
+        )
+        .where(Pot.id == pot_id)
+    )
+    pot = db.scalars(stmt).unique().first()
+    if pot is None:
+        raise PotNotFound
+
+    if pot.host_id != user.id:
+        raise NotPotHost
+
+    if pot.status != PotStatus.ORDERED.value:
+        raise InvalidPotState("주문 완료 상태인 팟만 도착 알림을 보낼 수 있어요")
+
+    try:
+        pot.status = PotStatus.ARRIVED.value
+        pot.arrived_at = datetime.now(timezone.utc)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+
+    db.refresh(pot)
+    return pot
