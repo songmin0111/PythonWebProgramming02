@@ -73,6 +73,10 @@ class LedgerEntry(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
     user: Mapped[User] = relationship(back_populates="ledger_entries")
+    # 원장 목록에 팟 제목을 보여주기 위한 연결 (pot_id는 FK 없는 정수라 조인 조건을 직접 지정)
+    pot: Mapped["Pot | None"] = relationship(
+        primaryjoin="foreign(LedgerEntry.pot_id) == Pot.id", viewonly=True
+    )
 
 
 @event.listens_for(LedgerEntry, "before_update")
@@ -309,6 +313,31 @@ class Comment(Base):
 
     # 파이썬 코드나 HTML 템플릿에서 comment.user.nickname 형태로 작성자 닉네임을 바로 꺼내기 위한 연결선 - ot.comments와 양방향 연결
     pot: Mapped[Pot] = relationship(back_populates="comments")
+    user: Mapped[User] = relationship()
+
+
+class PaymentStatus(str, enum.Enum):
+    """충전 결제 주문 상태"""
+
+    READY = "READY"  # 결제 대기 (결제창 호출 전후)
+    DONE = "DONE"  # 승인 완료 (포인트 충전됨)
+    FAILED = "FAILED"  # 실패·취소
+
+
+class PaymentOrder(Base):
+    """토스페이먼츠 충전 결제 주문. 같은 order_id는 한 번만 충전"""
+
+    __tablename__ = "payment_orders"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)  # 충전하는 회원
+    order_id: Mapped[str] = mapped_column(String(64), unique=True, index=True)  # 토스 결제창에 넘기는 주문번호
+    amount: Mapped[int] = mapped_column(Integer)  # 충전 금액 (원, 1원 = 1P)
+    status: Mapped[str] = mapped_column(String(20), default=PaymentStatus.READY.value)  # 기본값 READY
+    payment_key: Mapped[str | None] = mapped_column(String(200), nullable=True)  # 승인 후 토스 결제 키
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
     user: Mapped[User] = relationship()
 
 

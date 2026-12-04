@@ -15,6 +15,8 @@ class Settings:
     secret_key: str
     database_url: str
     cookie_secure: bool  # HTTPS에서만 쿠키를 보낼지 (배포 시 True)
+    toss_client_key: str  # 토스페이먼츠 테스트 클라이언트 키 (결제창 SDK용, 화면에 노출돼도 됨)
+    toss_secret_key: str  # 토스페이먼츠 테스트 시크릿 키 (승인 API용, 서버에서만 사용)
 
 
 @lru_cache
@@ -27,4 +29,7 @@ def get_settings() -> Settings:
         secret_key=secret_key,
         database_url=os.environ.get("DATABASE_URL", "sqlite:///./dukpot.db"),
         cookie_secure=os.environ.get("COOKIE_SECURE", "false").lower() == "true",
+        # 키가 없으면 충전 화면에서 결제 버튼을 막고 안내만 보여 줌
+        toss_client_key=os.environ.get("TOSS_CLIENT_KEY", ""),
+        toss_secret_key=os.environ.get("TOSS_SECRET_KEY", ""),
     )
