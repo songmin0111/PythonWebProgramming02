@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}포인트 충전 · 덕팟{% endblock %}
+{% block content %}
+{# 30 포인트 충전. amounts: 고를 수 있는 금액, selected: 처음 고른 금액, toss_client_key: 없으면 결제 버튼 막음, error: 오류 문구 #}
+{% with title="포인트 충전", back_url="/wallet" %}{% include "_page_header.html" %}{% endwith %}
+
+<form class="flex flex-1 flex-col" method="post" action="/wallet/charge" data-charge-form>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <section class="flex flex-1 flex-col gap-4 px-6 pt-3 pb-6">
+    <div class="flex flex-col gap-1 rounded-card bg-primary-soft p-4">
+      <p class="text-caption text-ink-sub">현재 잔액</p>
+      <p class="text-[24px] font-bold text-primary">{{ user.balance|points }}</p>
+    </div>
+
+    <fieldset class="flex flex-col gap-3">
+      <legend class="mb-3 text-body font-bold text-ink">충전 금액 선택</legend>
+      <div class="grid grid-cols-2 gap-3">
+        {% for a in amounts %}
+        <label class="flex h-14 cursor-pointer items-center justify-center rounded-input border border-line bg-white text-lead text-ink
+                      has-[:checked]:border-2 has-[:checked]:border-primary has-[:checked]:bg-primary-soft has-[:checked]:font-bold has-[:checked]:text-primary
+                      has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary">
+          <input class="sr-only" type="radio" name="amount" value="{{ a }}" {% if a == selected %}checked{% endif %}>
+          {{ a|points }}
+        </label>
+        {% endfor %}
+      </div>
+    </fieldset>
+
+    {% if error %}<p class="error-text" role="alert">{{ error }}</p>{% endif %}
+    <p class="text-small text-ink-mute">토스페이먼츠 테스트 결제예요. 실제 돈은 빠져나가지 않아요.<br>1원 = 1P, 1회 최대 100,000P까지 충전할 수 있어요.</p>
+    {% if not toss_client_key %}
+    <p class="text-small font-semibold text-primary">결제 키가 설정되지 않아 지금은 충전할 수 없어요. (.env의 TOSS_CLIENT_KEY)</p>
+    {% endif %}
+  </section>
+
+  <div class="px-6 py-3.5">
+    <button class="cta" type="submit" {% if not toss_client_key %}disabled aria-disabled="true"{% endif %} data-charge-label>{{ selected|points }} 결제하기</button>
+  </div>
+</form>
+{% endblock %}

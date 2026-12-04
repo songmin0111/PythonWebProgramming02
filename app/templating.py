@@ -66,6 +66,14 @@ def hhmm(value: datetime | None) -> str:
     return f"{_to_kst(value):%H:%M}"
 
 
+def month_day(value: datetime | None) -> str:
+    """날짜 → 12.01 (KST, 월은 앞 0 없음), 값 없으면 빈 문자열"""
+    if value is None:
+        return ""
+    local = _to_kst(value)
+    return f"{local.month}.{local.day:02d}"
+
+
 def datetime_local(value: datetime | None) -> str:
     """datetime-local 입력 칸 초기값 → 2026-12-05T20:00 (KST), 값 없으면 빈 문자열"""
     if value is None:
@@ -88,7 +96,7 @@ templates.env.globals["asset_version"] = _asset_version()
 
 templates.env.filters.update(
     won=won, points=points, deadline_text=deadline_text, deadline_clock=deadline_clock, hhmm=hhmm,
-    datetime_local=datetime_local,
+    datetime_local=datetime_local, month_day=month_day,
 )
 
 

@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}충전 완료 · 덕팟{% endblock %}
+{% block content %}
+{# 32 충전 완료. order: 승인된 충전 주문, balance_before: 충전 전 잔액 #}
+{# 금액은 모두 양수 값 그대로 표시 (부호는 붙이지 않음) #}
+{% from "_macros.html" import row %}
+
+{% with title="충전 결과", back_url="/wallet" %}{% include "_page_header.html" %}{% endwith %}
+
+<section class="flex flex-1 flex-col items-center justify-center gap-4 px-6 pt-3 pb-2">
+  <div class="status-icon bg-success-soft text-success">✓</div>
+  <h1 class="text-large font-bold text-ink">충전이 완료됐어요</h1>
+  <p class="text-title font-bold text-primary">{{ order.amount|points }}</p>
+
+  <div class="summary-box w-full">
+    {{ row("충전 전 잔액", balance_before|points) }}
+    {{ row("충전 금액", order.amount|points, "success") }}
+    {{ row("충전 후 잔액", (balance_before + order.amount)|points, "primary") }}
+  </div>
+  <p class="w-full text-small text-ink-mute">토스페이먼츠 테스트 결제로 충전했어요. 실제 돈은 빠져나가지 않았어요.</p>
+</section>
+
+<div class="px-6 py-3.5">
+  <a class="cta" href="/wallet">지갑으로 돌아가기</a>
+</div>
+{% endblock %}
