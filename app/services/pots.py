@@ -720,40 +720,6 @@ def arrive_pot(db: Session, pot_id: int, user: User) -> Pot:
     db.refresh(pot)
     return pot
 
-def order_pot(db: Session, pot_id: int, user: User) -> Pot:
-    """총대가 목표 금액을 달성한 모집 중(RECRUITING) 팟의 주문을 완료하고 주문 완료(ORDERED)로 전환"""
-    stmt = (
-        select(Pot)
-        .options(
-            joinedload(Pot.host),
-            joinedload(Pot.participations).joinedload(Participation.user),
-        )
-        .where(Pot.id == pot_id)
-    )
-    pot = db.scalars(stmt).unique().first()
-    if pot is None:
-        raise PotNotFound
-
-    if pot.host_id != user.id:
-        raise NotPotHost
-
-    if pot.status != PotStatus.RECRUITING.value:
-        raise InvalidPotState("모집 중 상태인 팟만 주문 완료 처리할 수 있어요")
-
-    if pot.accepted_total < pot.goal_amount:
-        raise InvalidPotState("목표 금액을 달성해야 주문 완료 처리할 수 있어요")
-
-    try:
-        pot.status = PotStatus.ORDERED.value
-        pot.ordered_at = datetime.now(timezone.utc)
-        db.commit()
-    except Exception:
-        db.rollback()
-        raise
-
-    db.refresh(pot)
-    return pot
-
 # ---------- 주문 완료 ----------
 def order_pot(db: Session, pot_id: int, user: User) -> Pot:
     """총대가 배달앱 주문 후 주문 완료(RECRUITING → ORDERED).
