@@ -207,7 +207,44 @@ def get_pot_detail(
         and my_participation is None
     )
     return pot, is_host, my_participation, can_join
+    
+# 참여 신청 조회
+def get_my_participation_status(
+    db: Session,
+    pot_id: int,
+    user: User,
+) -> tuple[Pot, Participation]:
+    """참여 신청 완료·현황 화면(/pots/{pot_id}/joined)용 팟 및 내 참여 신청 조회"""
+    pot_stmt = (
+        select(Pot)
+        .options(
+            joinedload(Pot.host),
+            joinedload(Pot.participations).joinedload(Participation.user),
+            joinedload(Pot.participations).joinedload(Participation.items),
+        )
+        .where(Pot.id == pot_id)
+    )
+    pot = db.scalars(pot_stmt).unique().first()
+    if pot is None:
+        raise PotNotFound
 
+    part_stmt = (
+        select(Participation)
+        .options(
+            joinedload(Participation.user),
+            joinedload(Participation.items),
+            joinedload(Participation.pot).joinedload(Pot.host),
+        )
+        .where(
+            Participation.pot_id == pot.id,
+            Participation.user_id == user.id,
+        )
+    )
+    participation = db.scalars(part_stmt).unique().first()
+    if participation is None:
+        raise ParticipationNotFound
+
+    return pot, participation
 
 # 참여 신청 제출 (신규 및 REJECTED/CANCELED 재신청 처리)
 def join_pot(
