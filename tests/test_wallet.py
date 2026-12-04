@@ -84,9 +84,9 @@ def test_wallet_page_shows_balance_held_and_ledger(client, db):
     res = client.get("/wallet")
     assert res.status_code == 200
     assert "90,000P" in res.text  # 사용 가능
-    assert "에스크로 보관 중&nbsp; 10,000P" in res.text
+    assert "팟에 맡긴 포인트&nbsp; 10,000P" in res.text
     assert "마라탕 배달팟 참여" in res.text
-    assert "12.01 · 에스크로 보관" in res.text
+    assert "12.01 · 팟에 맡김" in res.text
     assert "-10,000P" in res.text
     assert "가입 축하 포인트" in res.text
     assert "+100,000P" in res.text
