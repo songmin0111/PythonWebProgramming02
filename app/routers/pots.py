@@ -240,6 +240,9 @@ def pot_requests_page(
     except pot_service.NotPotHost:
         raise HTTPException(status_code=403, detail="총대만 참여 신청을 관리할 수 있어요")
 
+    if pot.status == PotStatus.SETTLED.value:
+        return RedirectResponse(f"/pots/{pot_id}/settled", status_code=303)
+
     can_order = pot.accepted_total >= pot.goal_amount
 
     return render(
@@ -980,12 +983,15 @@ def pot_settled_page(
     if pot.status != PotStatus.SETTLED.value:
         return RedirectResponse(f"/pots/{pot_id}/requests", status_code=303)
 
-    # 받은 금액 = 참여자(총대 제외) 주문 합계 + 배송비 분담 합계. 모두 양수 값
-    members = [p for p in pot.accepted if not p.is_host]
-    received = sum(
-        p.item_total + (p.fee_share if p.fee_share is not None else pot.fee_per_person)
-        for p in members
-    )
+    # 받은 금액과 정산 전 잔액은 SETTLE 원장 기록에서 가져옴 (화면에는 양수 값만 넘김)
+    entry = pot_service.get_settle_entry(db, pot_id, user)
+    if entry is not None:
+        received = abs(entry.amount)
+        balance_before = entry.balance_after - entry.amount
+    else:
+        # 정산받을 참여자가 없어서 원장 기록이 없는 경우
+        received = 0
+        balance_before = user.balance
     return render(
         request,
         "pots/settled.html",
@@ -994,7 +1000,7 @@ def pot_settled_page(
             "active_tab": "home",
             "pot": pot,
             "received": received,
-            "balance_before": max(0, user.balance - received),
+            "balance_before": balance_before,
         },
     )
 

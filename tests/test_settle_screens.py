@@ -87,21 +87,28 @@ def test_confirmed_page_waiting_and_settled(client, db):
 
 def test_settled_page_for_host(client, db):
     pot, part, _ = _arrived_pot(client, db)
-    login(client, email=HOST)
 
     # 정산 전에는 신청 관리 화면으로 보냄
+    login(client, email=HOST)
     res = client.get(f"/pots/{pot.id}/settled", follow_redirects=False)
     assert res.status_code == 303
 
-    part.status = ParticipationStatus.SETTLED.value
-    part.fee_share = 1500
-    pot.status = PotStatus.SETTLED.value
-    db.commit()
+    # 참여자가 수령 확인 → 전원 확인이라 자동 정산
+    login(client, email=MEMBER)
+    post_form(client, f"/pots/{pot.id}/confirm", {}, token_from=f"/pots/{pot.id}/progress")
+
+    login(client, email=HOST)
+    # 정산 후 신청 관리 화면은 정산 완료 화면으로 보냄
+    res = client.get(f"/pots/{pot.id}/requests", follow_redirects=False)
+    assert res.headers["location"] == f"/pots/{pot.id}/settled"
+
     res = client.get(f"/pots/{pot.id}/settled")
     assert res.status_code == 200
     assert "11,500P 정산 완료" in res.text
     assert "참여자 1명 모두 확인" in res.text
     assert "참여자 주문 10,000P + 배송비 분담 1,500P" in res.text
+    assert "100,000P" in res.text  # 정산 전 사용 가능
+    assert "111,500P" in res.text  # 정산 후 사용 가능
 
     # 참여자는 볼 수 없음
     login(client, email=MEMBER)
