@@ -51,7 +51,7 @@ document.querySelectorAll("form").forEach((form) => {
 
 // 팟 만들기: 카테고리 선택에 따라 설명 칸 예시 문구 교체
 // - data-description-examples: {"카테고리 값": "예시 문구"} JSON
-document.querySelectorAll("input[data-description-examples]").forEach((input) => {
+document.querySelectorAll("[data-description-examples]").forEach((input) => {
   let examples = {};
   try {
     examples = JSON.parse(input.dataset.descriptionExamples) || {};
@@ -63,7 +63,7 @@ document.querySelectorAll("input[data-description-examples]").forEach((input) =>
     radio.addEventListener("change", () => {
       if (!radio.checked) return;
       const example = examples[radio.value];
-      input.placeholder = example ? `예: ${example}` : "";
+      input.placeholder = example || "";  // 예시 문구에 "예:"가 이미 들어 있음
     });
   });
 });

@@ -45,10 +45,10 @@
     <div class="flex flex-col gap-2">
       <label class="form-label" for="description">멤버에게 전할 말</label>
       {# 카테고리를 바꾸면 app.js가 placeholder를 해당 예시로 교체 #}
-      <input class="input-compact {{ 'invalid' if errors.get('description') }}" id="description" name="description"
-        value="{{ values.get('description', pot.description if pot else '') }}" maxlength="200"
-        placeholder="예: {{ description_examples.get(category, '') }}"
-        data-description-examples='{{ description_examples|tojson }}'>
+      {# 예시 문구에 이미 "예:"가 들어 있어서 앞에 붙이지 않음 #}
+      <textarea class="input-compact h-auto resize-none py-3 {{ 'invalid' if errors.get('description') }}" id="description"
+        name="description" rows="3" maxlength="200" placeholder="{{ description_examples.get(category, '') }}"
+        data-description-examples='{{ description_examples|tojson }}'>{{ values.get('description', pot.description if pot else '') }}</textarea>
       {% if errors.get("description") %}<p class="error-text">{{ errors["description"] }}</p>{% endif %}
     </div>
 
