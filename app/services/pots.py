@@ -79,6 +79,9 @@ def create_pot(db: Session, host: User, data: PotCreateForm) -> Pot:
 
 
 # 반환 타입을 list[dict] -> list[Pot]으로 변경 & sort="new" 반영
+FINISHED_POT_STATUSES = (PotStatus.SETTLED.value, PotStatus.CANCELED.value)
+
+
 def list_pots(
     db: Session,
     q: str = "",
@@ -90,6 +93,9 @@ def list_pots(
         joinedload(Pot.host),
         joinedload(Pot.participations),
     )
+
+    # 정산 완료·취소된 팟은 목록에서 뺌 (상세 주소와 마이 화면에서는 계속 볼 수 있음)
+    stmt = stmt.where(Pot.status.not_in(FINISHED_POT_STATUSES))
 
     # 카테고리 필터링
     if category and category in {c.value for c in PotCategory}:
