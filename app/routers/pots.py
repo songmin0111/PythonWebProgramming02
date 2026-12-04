@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.core.csrf import verify_csrf
 from app.database import get_db
 from app.dependencies import get_current_user, require_login
-from app.models import Pot, PotCategory, User
+from app.models import Pot, PotCategory, User, ParticipationStatus
 from app.schemas.pots import (
     OrderItemInput,
     ParticipationCreateForm,
@@ -240,6 +240,8 @@ def pot_requests_page(
     except pot_service.NotPotHost:
         raise HTTPException(status_code=403, detail="총대만 참여 신청을 관리할 수 있어요")
 
+    can_order = pot.accepted_total >= pot.goal_amount
+
     return render(
         request,
         "pots/manage.html",
@@ -248,6 +250,7 @@ def pot_requests_page(
             "active_tab": "home",
             "pot": pot,
             "participations": pot.participations,
+            "can_order": can_order,
         },
     )
 
@@ -466,6 +469,30 @@ def edit_pot(
     pot_service.update_pot(db, pot, user, data)
     return RedirectResponse(f"/pots/{pot.id}", status_code=303)
 
+# ---------- 팟 도착 알리기 ----------
+@router.post(
+    "/{pot_id}/arrive",
+    dependencies=[Depends(verify_csrf)],
+    summary="팟 도착 알리기",
+    response_class=HTMLResponse,
+    status_code=303,
+)
+def arrive_pot_action(
+    pot_id: int,
+    user: User = Depends(require_login),
+    db: Session = Depends(get_db),
+):
+    try:
+        pot_service.arrive_pot(db, pot_id, user)
+    except pot_service.PotNotFound:
+        raise HTTPException(status_code=404, detail="존재하지 않는 팟이에요")
+    except pot_service.NotPotHost:
+        raise HTTPException(status_code=403, detail="총대만 도착 알림을 보낼 수 있어요")
+    except pot_service.InvalidPotState as e:
+        raise HTTPException(status_code=400, detail=str(e) or "주문 완료 상태인 팟만 도착 알림을 보낼 수 있어요")
+
+    return RedirectResponse(f"/pots/{pot_id}/requests", status_code=303)
+
 # ---------- 참여자 신청 수정 · 취소 ----------
 def _get_my_pending_participation(
     db: Session,
@@ -475,7 +502,7 @@ def _get_my_pending_participation(
     pot, _, my_participation, _ = pot_service.get_pot_detail(db, pot_id, user)
     if my_participation is None:
         raise pot_service.ParticipationNotFound
-    if my_participation.status != "PENDING":
+    if my_participation.status != ParticipationStatus.PENDING.value:
         raise pot_service.InvalidParticipationState("총대가 수락했거나 이미 처리된 신청이에요")
     return pot, my_participation
 
