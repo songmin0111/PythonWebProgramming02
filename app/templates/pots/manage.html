@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}내 팟 관리 · 덕팟{% endblock %}
 {% block content %}
-{# 15 신청 관리 · 17 주문하기(RECRUITING, 팟 취소 → 21) / 18 도착 알리기(ORDERED) / 19 수령 확인 대기(ARRIVED) #}
+{# 15 신청 관리 · 17 주문하기(RECRUITING, 팟 취소 → 21) / 18 도착 알리기(ORDERED) / 19 수령 확인 대기(ARRIVED) / 28 정산 보류(ON_HOLD) #}
 {% from "_macros.html" import row, step %}
 {% set members = pot.accepted|rejectattr("is_host")|list %}
 
@@ -134,6 +134,39 @@
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <button class="cta" type="submit">도착했어요</button>
 </form>
+
+{% elif pot.status == "ON_HOLD" %}
+{# 28 정산 보류 (총대). report: 처리 중인 첫 신고, 전체는 pot.open_reports #}
+{% set held_total = members|sum(attribute="held_amount") %}
+<section class="flex flex-1 flex-col gap-4 px-6 pt-3 pb-2">
+  <h1 class="text-large font-bold text-ink">문제 신고가 들어왔어요</h1>
+  <p class="text-caption text-ink-sub">해결되기 전까지 정산이 보류돼요</p>
+  <span class="self-start rounded-full bg-accent-soft px-2.5 py-1 text-small font-semibold text-ink">{{ held_total|points }} 보관 중 · 보류</span>
+
+  {% for r in pot.open_reports %}
+  <div class="flex flex-col gap-1 rounded-card bg-bg p-4">
+    <p class="text-body-sm font-bold text-ink">{{ r.user.nickname }} · {{ r.reason }}</p>
+    {% if r.detail %}<p class="text-caption text-ink-sub">{{ r.detail }}</p>{% endif %}
+  </div>
+  {% endfor %}
+
+  <h2 class="text-body font-semibold text-ink">전액 환불하면 돌려주는 포인트</h2>
+  <div class="summary-box">
+    {% for p in members %}
+    {{ row(p.user.nickname, p.held_amount|points) }}
+    {% endfor %}
+    {{ row("총 환불", held_total|points, "primary") }}
+  </div>
+  <p class="text-small text-ink-mute">신고한 참여자가 해결 확인을 하면 정산이 다시 진행돼요.</p>
+</section>
+
+<div class="flex flex-col gap-2 px-6 py-3.5">
+  <a class="cta" href="/pots/{{ pot.id }}#comments">답변 남기기</a>
+  <form method="post" action="/pots/{{ pot.id }}/refund-all">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button class="cta-outline" type="submit">전액 환불하기</button>
+  </form>
+</div>
 
 {% else %}
 {# 19 수령 확인 대기 (ARRIVED) #}
