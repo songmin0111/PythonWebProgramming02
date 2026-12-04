@@ -25,7 +25,7 @@ def points(value: int) -> str:
 
 
 def deadline_text(deadline: datetime) -> str:
-    """마감 시각 → 마감 32분 전 / 오늘 마감 / 내일 마감 / 12/9 마감 (시간대 없는 값은 UTC로 간주)"""
+    """마감 시각 → 마감 32분 전 / 마감 6시간 전 / 내일 마감 / 12/9 마감 (시간대 없는 값은 UTC로 간주)"""
     if deadline.tzinfo is None:
         deadline = deadline.replace(tzinfo=timezone.utc)
     now = datetime.now(timezone.utc)
@@ -34,9 +34,10 @@ def deadline_text(deadline: datetime) -> str:
         return "마감됨"
     if remain < timedelta(hours=1):
         return f"마감 {max(1, int(remain.total_seconds() // 60))}분 전"
+    if remain < timedelta(hours=24):
+        return f"마감 {int(remain.total_seconds() // 3600)}시간 전"
+    # 24시간 이상 남은 경우: 날짜(KST) 기준
     days = (deadline.astimezone(KST).date() - now.astimezone(KST).date()).days
-    if days == 0:
-        return "오늘 마감"
     if days == 1:
         return "내일 마감"
     local = deadline.astimezone(KST)
