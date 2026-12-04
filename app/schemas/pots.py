@@ -13,6 +13,8 @@ PICKUP_PLACE_MIN, PICKUP_PLACE_MAX = 1, 100
 ITEM_NAME_MIN, ITEM_NAME_MAX = 1, 100
 QTY_MIN = 1
 PRICE_MIN = 100
+REQUEST_NOTE_MAX = 100
+LINK_MAX = 300
 
 
 class OrderItemInput(BaseModel):
@@ -227,8 +229,43 @@ class PotUpdateForm(BaseModel):
             raise ValueError("무료배달 기준 금액은 목표 금액보다 작을 수 없어요")
         return self
 
-REQUEST_NOTE_MAX = 100
-LINK_MAX = 300
+
+class ParticipationCreateForm(BaseModel):
+    """공동구매 팟 참여 신청 입력값 검증 스키마"""
+    items: list[OrderItemInput]
+    request_note: str | None = None
+    link: str | None = None
+
+    @field_validator("items")
+    @classmethod
+    def _items(cls, v: list[OrderItemInput]) -> list[OrderItemInput]:
+        if not v:
+            raise ValueError("주문 항목을 1개 이상 입력해 주세요")
+        return v
+
+    @field_validator("request_note")
+    @classmethod
+    def _request_note(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        v = v.strip()
+        if len(v) > REQUEST_NOTE_MAX:  # DB Participation.request_note String(100) 제약과 일치
+            raise ValueError("요청사항은 100자 이하로 입력해 주세요")
+        return v or None
+
+    @field_validator("link")
+    @classmethod
+    def _link(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        v = v.strip()
+        if not v:
+            return None
+        if len(v) > LINK_MAX:  # DB Participation.link String(300) 제약과 일치
+            raise ValueError("상품 링크는 300자 이하로 입력해 주세요")
+        if not (v.startswith("http://") or v.startswith("https://")):
+            raise ValueError("상품 링크는 http:// 또는 https://로 시작해야 해요")
+        return v
 
 
 class ParticipationUpdateForm(BaseModel):
