@@ -4,6 +4,7 @@
 {# 06 팟 만들기 / 22 팟 수정: pot이 None이면 만들기 #}
 {% set editing = pot is not none %}
 {% set category = values.get("category", pot.category if pot else categories[0]) %}
+{% set ex = field_examples.get(category, {}) %}
 
 {# 한 줄 입력 칸. suffix는 칸 오른쪽 단위 글자, locked는 수정 불가 #}
 {% macro field(name, label, value, error="", placeholder="", type="text", suffix="", locked=False, numeric=False) %}
@@ -27,8 +28,9 @@
 {% include "_page_header.html" %}
 {% endwith %}
 
+{# data-field-examples: 카테고리를 바꾸면 app.js가 각 칸의 placeholder를 해당 예시로 교체 #}
 <form class="flex flex-1 flex-col" method="post" action="{{ '/pots/' ~ pot.id ~ '/edit' if editing else '/pots' }}"
-  novalidate>
+  novalidate data-field-examples='{{ field_examples|tojson }}'>
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <div class="flex flex-1 flex-col gap-2.25 px-6 py-2">
     <div class="flex gap-2" role="radiogroup" aria-label="카테고리">
@@ -40,16 +42,15 @@
       {% endfor %}
     </div>
 
-    {{ field("title", "팟 제목", values.get("title", pot.title if pot else ""), errors.get("title")) }}
-    {{ field("site_name", "사이트", values.get("site_name", pot.site_name if pot else ""), errors.get("site_name")) }}
+    {{ field("title", "팟 제목", values.get("title", pot.title if pot else ""), errors.get("title"), placeholder=ex.title) }}
+    {{ field("site_name", "주문처 (앱·사이트·가게)", values.get("site_name", pot.site_name if pot else ""),
+    errors.get("site_name"), placeholder=ex.site_name) }}
 
     <div class="flex flex-col gap-2">
       <label class="form-label" for="description">멤버에게 전할 말</label>
       {# 카테고리를 바꾸면 app.js가 placeholder를 해당 예시로 교체 #}
-      {# 예시 문구에 이미 "예:"가 들어 있어서 앞에 붙이지 않음 #}
       <textarea class="input-compact h-auto resize-none py-3 {{ 'invalid' if errors.get('description') }}" id="description"
-        name="description" rows="3" maxlength="200" placeholder="{{ description_examples.get(category, '') }}"
-        data-description-examples='{{ description_examples|tojson }}'>{{ values.get('description', pot.description if pot else '') }}</textarea>
+        name="description" rows="3" maxlength="200" placeholder="{{ ex.description }}">{{ values.get('description', pot.description if pot else '') }}</textarea>
       {% if errors.get("description") %}<p class="error-text">{{ errors["description"] }}</p>{% endif %}
     </div>
 
@@ -70,17 +71,17 @@
     {{ field("deadline", "모집 마감", values.get("deadline", pot.deadline|datetime_local if pot else ""),
     errors.get("deadline"), type="datetime-local") }}
     {{ field("pickup_place", "수령 장소", values.get("pickup_place", pot.pickup_place if pot else ""),
-    errors.get("pickup_place"), placeholder="예: 가온1관 1층 로비") }}
+    errors.get("pickup_place"), placeholder=ex.pickup_place) }}
 
     {% if not editing %}
     <p class="text-body font-semibold text-ink">내 주문</p>
     <div class="flex flex-col gap-2" id="item-rows">
       {% for item in (values.get("items") or [{}]) %}
-      {{ item_row(item.get("name", ""), item.get("price", "")) }}
+      {{ item_row(item.get("name", ""), item.get("price", ""), ex.item_name) }}
       {% endfor %}
     </div>
     {% if errors.get("items") %}<p class="error-text">{{ errors["items"] }}</p>{% endif %}
-    <template id="item-row-template">{{ item_row() }}</template>
+    <template id="item-row-template">{{ item_row(name_placeholder=ex.item_name) }}</template>
     <button class="btn-link w-fit text-body-sm" type="button" data-add-item>+ 메뉴 추가</button>
     <p class="text-small text-ink-mute">참여자가 각자 메뉴와 금액을 직접 입력하고, 배송비만 N빵해요. 목표 금액을 채우면 주문할 수 있어요.</p>
     {% endif %}

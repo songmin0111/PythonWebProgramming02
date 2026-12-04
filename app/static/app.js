@@ -49,22 +49,26 @@ document.querySelectorAll("form").forEach((form) => {
   });
 });
 
-// 팟 만들기: 카테고리 선택에 따라 설명 칸 예시 문구 교체
-// - data-description-examples: {"카테고리 값": "예시 문구"} JSON
-document.querySelectorAll("[data-description-examples]").forEach((input) => {
+// 팟 만들기: 카테고리 선택에 따라 각 칸(제목·주문처·전할 말·수령 장소·메뉴 이름) 예시 문구 교체
+// - form[data-field-examples]: {"카테고리 값": {"칸 이름": "예시 문구"}} JSON
+document.querySelectorAll("form[data-field-examples]").forEach((form) => {
   let examples = {};
   try {
-    examples = JSON.parse(input.dataset.descriptionExamples) || {};
+    examples = JSON.parse(form.dataset.fieldExamples) || {};
   } catch {
     return;
   }
-  const form = input.form ?? document;
-  form.querySelectorAll('input[name="category"]').forEach((radio) => {
-    radio.addEventListener("change", () => {
-      if (!radio.checked) return;
-      const example = examples[radio.value];
-      input.placeholder = example || "";  // 예시 문구에 "예:"가 이미 들어 있음
+  const apply = (category) => {
+    const fields = examples[category] || {};
+    Object.entries(fields).forEach(([name, text]) => {
+      form.querySelectorAll(`[name="${name}"]`).forEach((el) => { el.placeholder = text; });
+      // 메뉴 추가로 새로 생기는 줄도 같은 예시를 쓰도록 템플릿까지 교체
+      const tpl = form.querySelector("#item-row-template");
+      tpl?.content.querySelectorAll(`[name="${name}"]`).forEach((el) => { el.placeholder = text; });
     });
+  };
+  form.querySelectorAll('input[name="category"]').forEach((radio) => {
+    radio.addEventListener("change", () => { if (radio.checked) apply(radio.value); });
   });
 });
 
