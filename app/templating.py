@@ -1,4 +1,6 @@
+import hashlib
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from fastapi import Request
 from fastapi.templating import Jinja2Templates
@@ -69,6 +71,19 @@ def datetime_local(value: datetime | None) -> str:
         return ""
     return f"{_to_kst(value):%Y-%m-%dT%H:%M}"
 
+
+def _asset_version() -> str:
+    """정적 파일(app.js, app.css) 내용 해시. 주소 뒤 ?v=로 붙여서 파일이 바뀌면 브라우저가 새로 받게 함"""
+    digest = hashlib.md5()
+    static_dir = Path(__file__).resolve().parent / "static"
+    for name in ("app.js", "dist/app.css"):
+        path = static_dir / name
+        if path.exists():
+            digest.update(path.read_bytes())
+    return digest.hexdigest()[:8]
+
+
+templates.env.globals["asset_version"] = _asset_version()
 
 templates.env.filters.update(
     won=won, points=points, deadline_text=deadline_text, deadline_clock=deadline_clock, hhmm=hhmm,
