@@ -6,7 +6,7 @@ from fastapi.staticfiles import StaticFiles
 from app import models  # noqa: F401  (모델을 불러와야 Base가 표를 알아요)
 from app.database import Base, engine
 from app.dependencies import LoginRequired, login_required_handler
-from app.routers import api, auth, pots, wallet
+from app.routers import api, auth, me, pots, wallet
 
 
 @asynccontextmanager
@@ -26,6 +26,7 @@ DESCRIPTION = """
 TAGS = [
     {"name": "인증 (화면)", "description": "회원가입 · 로그인 · 로그아웃"},
     {"name": "지갑·충전 (화면)", "description": "지갑 · 거래 원장 · 토스페이먼츠 테스트 결제로 포인트 충전"},
+    {"name": "마이 (화면)", "description": "참여 중 · 내가 연 팟 · 완료 내역"},
     {"name": "JSON API", "description": "새로고침 없이 화면 일부를 바꿀 때 쓰는 JSON 주소"},
     {"name": "상태 확인", "description": "서버가 살아 있는지 확인"},
 ]
@@ -35,6 +36,7 @@ app.add_exception_handler(LoginRequired, login_required_handler)
 app.include_router(auth.router)
 app.include_router(pots.router)
 app.include_router(wallet.router)
+app.include_router(me.router)
 app.include_router(api.router)
 app.mount("/static", StaticFiles(directory="app/static"), name="static")
 

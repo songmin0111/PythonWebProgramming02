@@ -2,13 +2,13 @@
 {% block title %}지갑 · 덕팟{% endblock %}
 {% block body_class %}bg-bg{% endblock %}
 {% block content %}
-{# 29 지갑. entries: 내 원장(최신순), held_total: 에스크로 보관 중 포인트, type: 필터("" · HOLD · SETTLE · REFUND) #}
+{# 29 지갑. entries: 내 원장(최신순), held_total: 팟에 맡긴 포인트(아직 정산·환불 전), type: 필터("" · HOLD · SETTLE · REFUND) #}
 {% set filters = [("", "전체"), ("HOLD", "보관"), ("SETTLE", "정산"), ("REFUND", "환불")] %}
 {# 원장 종류별 제목 뒤 글자 · 부제 #}
 {% set labels = {
-  "HOLD": ("참여", "에스크로 보관"),
+  "HOLD": ("참여", "팟에 맡김"),
   "SETTLE": ("정산", "총대 정산 받음"),
-  "REFUND": ("환불", "보관 포인트 환불"),
+  "REFUND": ("환불", "맡긴 포인트 환불"),
   "SIGNUP": ("가입 축하 포인트", "자동 지급"),
   "CHARGE": ("포인트 충전", "토스 테스트 결제"),
 } %}
@@ -21,7 +21,7 @@
   <div class="flex flex-col gap-3 rounded-[24px] bg-primary p-5 text-white">
     <p class="text-caption font-medium">사용 가능</p>
     <p class="text-[32px] font-bold">{{ user.balance|points }}</p>
-    <p class="rounded-input bg-black/25 px-4 py-2 text-caption font-semibold">에스크로 보관 중&nbsp; {{ held_total|points }}</p>
+    <p class="rounded-input bg-black/25 px-4 py-2 text-caption font-semibold">팟에 맡긴 포인트&nbsp; {{ held_total|points }}</p>
     <a class="inline-flex h-9 w-fit items-center rounded-full bg-accent px-4 text-body-sm font-bold text-ink no-underline" href="/wallet/charge">+ 충전</a>
   </div>
   <p class="text-small text-ink-sub">실제 돈이 아닌 연습용 가상 포인트예요</p>
