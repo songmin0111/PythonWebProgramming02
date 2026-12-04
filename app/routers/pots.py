@@ -1,0 +1,208 @@
+"""공동구매 팟 화면·폼 라우터 (/pots)"""
+from fastapi import APIRouter, Depends, Form, Query, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
+from pydantic import ValidationError
+from sqlalchemy.orm import Session
+
+from app.core.csrf import verify_csrf
+from app.database import get_db
+from app.dependencies import get_current_user, require_login
+from app.models import PotCategory, User
+from app.schemas.pots import OrderItemInput, PotCreateForm
+from app.services import pots as pot_service
+from app.templating import render
+
+router = APIRouter(prefix="/pots", tags=["공동구매 팟 (화면)"])
+
+HTML = {"content": {"text/html": {}}}
+CATEGORIES = [c.value for c in PotCategory]
+# 템플릿 변수 약속(description_examples: 카테고리 -> 멤버에게 전할 말 예시 문구)
+DESCRIPTION_EXAMPLES = {
+    "배달": "예: 마라탕 같이 시켜서 배달비 나눠요. 픽업 시간 맞춰주세요!",
+    "식료품": "예: 컬리에서 우유·계란 같이 담아서 무료배송 채워요.",
+    "생필품": "예: 다이소에서 묶음 상품 사서 1개씩 나눠요.",
+    "기타": "예: 함께 구매할 물품과 수령 시간을 적어주세요.",
+}
+
+def _msg(err: dict) -> str:
+    return err["msg"].removeprefix("Value error, ")
+
+
+# ---------- 팟 목록 · 검색 ----------
+@router.get("", summary="팟 목록·검색 화면", response_class=HTMLResponse)
+def pot_list(
+    request: Request,
+    q: str = Query("", description="검색어 (제목, 구매 사이트, 전할 말)"),
+    category: str = Query("", description="카테고리 필터 (배달 · 식료품 · 생필품 · 기타)"),
+    sort: str = Query("deadline", description="정렬 기준 (deadline: 마감 임박순, new: 최신순)"),
+    user: User | None = Depends(get_current_user),  # 공통 규칙(모든 화면에 user 전달)
+    db: Session = Depends(get_db),
+):
+    normalized_sort = sort if sort in {"deadline", "new"} else "deadline"  # 허용 정렬값 보정
+    pots = pot_service.list_pots(db, q=q, category=category, sort=normalized_sort)
+    my_pot_ids = pot_service.get_my_pot_ids(db, user)  # 내가 신청한 팟 ID 집합
+    return render(
+        request,
+        "pots/list.html",
+        {
+            "user": user,  # 공통 변수
+            "active_tab": "home",  # 공통 변수 (하단 탭 활성화)
+            "pots": pots,
+            "q": q,
+            "category": category,
+            "sort": normalized_sort,
+            "categories": CATEGORIES,
+            "my_pot_ids": my_pot_ids,   # "참여 중" 배지 표시용
+        },
+    )
+
+
+# ---------- 팟 만들기 ----------
+# 템플릿 변수 약속에 맞춰 pot=None, amount_locked, description_examples, values["items"] 반영
+def _form_page(
+    request: Request,
+    user: User,
+    status: int = 200,
+    errors: dict | None = None,
+    values: dict | None = None,
+):
+    form_values = dict(values) if values else {}
+    if not form_values.get("items"):
+        form_values["items"] = [{"name": "", "qty": 1, "price": ""}]
+
+    return render(
+        request,
+        "pots/form.html",
+        {
+            "user": user,
+            "active_tab": "new",
+            "pot": None,
+            "values": form_values,
+            "errors": errors or {},
+            "categories": CATEGORIES,
+            "amount_locked": False,
+            "description_examples": DESCRIPTION_EXAMPLES,
+        },
+        status_code=status,
+    )
+
+
+@router.get("/new", summary="팟 만들기 화면", response_class=HTMLResponse)
+def new_pot_page(request: Request, user: User = Depends(require_login)):
+    return _form_page(request, user)
+
+
+@router.post(
+    "",
+    dependencies=[Depends(verify_csrf)],
+    summary="팟 만들기 처리",
+    description="새 공동구매 팟(RECRUITING)과 총대 본인의 확정 참여(ACCEPTED, 보관 0P)·주문 항목을 한 트랜잭션으로 저장하고 팟 상세 화면으로 이동합니다.",
+    response_class=HTMLResponse,
+    status_code=303,
+    responses={
+        303: {"description": "팟 생성 성공 → /pots/{pot_id} 로 이동"},
+        400: {**HTML, "description": "입력 오류 (필수값 누락, 금액·마감 시각 오류, 무료배달 기준 오류, 내 주문 누락). 팟 만들기 화면을 오류 문구와 함께 다시 보여 줍니다"},
+        403: {"description": "CSRF 토큰이 없거나 틀렸습니다"},
+    },
+)
+def create_pot(
+    request: Request,
+    title: str = Form("", description="팟 제목 (1~100자)"),
+    description: str = Form("", description="멤버에게 전할 말 (필수, 1~200자)"),
+    category: str = Form("", description="카테고리: 배달 · 식료품 · 생필품 · 기타"),
+    site_name: str = Form("", description="구매 사이트 또는 가게명 (1~50자)"),
+    goal_amount: str = Form("", description="목표 금액 (0원 초과)"),
+    delivery_fee: str = Form("", description="예상 배송비 (0원 이상)"),
+    free_delivery_min: str = Form("", description="무료배달 기준 금액 (선택, 목표 금액 이상)"),
+    pickup_place: str = Form("", description="수령 장소 (1~100자)"),
+    deadline: str = Form("", description="모집 마감 시각 (현재 이후)"),
+    item_name: list[str] = Form([], description="총대 주문 상품명 목록"),
+    item_qty: list[str] = Form([], description="총대 주문 수량 목록 (1개 이상)"),
+    item_price: list[str] = Form([], description="총대 주문 단가 목록 (100원 이상)"),
+    user: User = Depends(require_login),
+    db: Session = Depends(get_db),
+):
+    
+    # 반복 입력된 총대 주문 항목 파싱
+    raw_items: list[dict] = []
+    parsed_items: list[OrderItemInput] = []
+    errors: dict[str, str] = {}
+
+    row_count = max(len(item_name), len(item_qty), len(item_price))
+    for i in range(row_count):
+        n = item_name[i] if i < len(item_name) else ""
+        q_str = item_qty[i] if i < len(item_qty) else ""
+        p_str = item_price[i] if i < len(item_price) else ""
+
+        if not n.strip() and not q_str.strip() and not p_str.strip():
+            continue
+
+        raw_items.append({"name": n, "qty": q_str, "price": p_str})
+        try:
+            parsed_items.append(OrderItemInput(name=n, qty=int(q_str), price=int(p_str)))
+        except ValidationError as e:
+            errors["items"] = _msg(e.errors()[0])
+        except ValueError:
+            errors["items"] = "주문 항목의 수량과 단가는 숫자로 입력해 주세요"
+
+    # raw_items를 values["items"] 안으로 포함
+    values = {
+        "title": title,
+        "description": description,
+        "category": category,
+        "site_name": site_name,
+        "goal_amount": goal_amount,
+        "delivery_fee": delivery_fee,
+        "free_delivery_min": free_delivery_min,
+        "pickup_place": pickup_place,
+        "deadline": deadline,
+        "items": raw_items,
+    }
+
+    # 숫자·날짜 문자열 사전 변환
+    try:
+        goal_val = int(goal_amount)
+    except ValueError:
+        errors["goal_amount"] = "목표 금액을 숫자로 입력해 주세요"
+        goal_val = 0
+
+    try:
+        fee_val = int(delivery_fee)
+    except ValueError:
+        errors["delivery_fee"] = "배송비를 숫자로 입력해 주세요"
+        fee_val = -1
+
+    free_min_val: int | None = None
+    if free_delivery_min.strip():
+        try:
+            free_min_val = int(free_delivery_min)
+        except ValueError:
+            errors["free_delivery_min"] = "무료배달 기준 금액을 숫자로 입력해 주세요"
+
+    if not deadline.strip():
+        errors["deadline"] = "모집 마감 시각을 선택해 주세요"
+
+    if errors:
+        return _form_page(request, user, 400, errors, values)
+
+    try:
+        data = PotCreateForm(
+            title=title,
+            description=description,
+            category=category,
+            site_name=site_name,
+            goal_amount=goal_val,
+            delivery_fee=fee_val,
+            free_delivery_min=free_min_val,
+            pickup_place=pickup_place,
+            deadline=deadline,  # type: ignore[arg-type]
+            items=parsed_items,
+        )
+    except ValidationError as e:
+        # 필드별 오류 (여러 필드에 걸친 model_validator 검사는 loc이 비어 있음)
+        for err in e.errors():
+            errors[str(err["loc"][0]) if err["loc"] else "free_delivery_min"] = _msg(err)
+        return _form_page(request, user, 400, errors, values)
+
+    pot = pot_service.create_pot(db, user, data)
+    return RedirectResponse(f"/pots/{pot.id}", status_code=303)
