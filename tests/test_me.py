@@ -83,9 +83,11 @@ def test_me_joined_tab(client, db):
     counts = [int(n) for n in re.findall(r'<dd class="[^"]*">(\d+)</dd>', text)]
     assert counts == [2, 2, 2]
 
-    assert "마라탕 배달팟" in text and "수령 확인 필요" in text and "13,000P 맡김" in text
-    assert "생수 나눔팟" in text and "수락 대기" in text and "6,500P 맡김" in text
+    assert "마라탕 배달팟" in text and "수령 확인 필요" in text and "13,000P 보관" in text
+    assert "생수 나눔팟" in text and "수락 대기" in text and "6,500P 보관" in text
     assert "/pots/" in text and "/progress" in text
+    # 확정/신청 인원 (총대 포함): 도착한 팟은 총대+나 확정 2/2명, 대기 중인 팟은 총대만 확정 1/2명
+    assert "2/2명" in text and "1/2명" in text
     # 끝난 팟과 내가 연 팟은 참여 중에 없음
     assert "세제 소분팟" not in text
     assert "간식 공구팟" not in text
