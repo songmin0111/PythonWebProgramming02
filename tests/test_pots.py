@@ -33,6 +33,15 @@ def ensure_pot_templates():
             "{% for k, v in errors.items() %}<p class='error'>{{ k }}: {{ v }}</p>{% endfor %}"
             "</form></body></html>"
         ),
+        pots_dir / "detail.html": (
+            "<html><body>"
+            "<h1>{{ pot.title }}</h1>"
+            "{% if can_join %}<a href='/pots/{{ pot.id }}/join'>내 주문 입력하고 신청하기</a>"
+            "{% elif is_host %}<a href='/pots/{{ pot.id }}/requests'>신청 관리</a>"
+            "{% elif my_participation %}<a href='/pots/{{ pot.id }}/joined'>내 신청 보기</a>"
+            "{% else %}<span>신청할 수 없어요</span>{% endif %}"
+            "</body></html>"
+        ),
     }
 
     for path, content in placeholders.items():
@@ -206,3 +215,170 @@ def test_create_pot_validation_errors(client, db):
 
     # 오류가 난 경우 DB에 팟이 저장되지 않았는지 확인
     assert db.scalar(select(Pot)) is None
+
+# ---------- 4. 팟 상세 조회 (404 및 역할별 분기) ----------
+def test_pot_detail_not_found_404(client):
+    res = client.get("/pots/99999")
+    assert res.status_code == 404
+
+
+def test_pot_detail_role_branches(client, db):
+    # 1) 총대 회원가입·로그인 후 팟 생성
+    signup(client, school_email="host1234@duksung.ac.kr", nickname="총대덕새")
+    login(client, email="host1234@duksung.ac.kr")
+    post_form(client, "/pots", _valid_pot_form(title="치킨 같이 시켜요"), token_from="/pots/new")
+    pot = db.scalar(select(Pot))
+
+    # 총대 본인 조회 -> '신청 관리' 및 '팟 정보 수정' 버튼 노출
+    res_host = client.get(f"/pots/{pot.id}")
+    assert res_host.status_code == 200
+    assert "치킨 같이 시켜요" in res_host.text
+    assert "신청 관리" in res_host.text
+    assert "팟 정보 수정" in res_host.text
+
+    # 2) 다른 회원(비참여자) 로그인 후 조회 -> '내 주문 입력하고 신청하기' 노출
+    signup(client, school_email="member12@duksung.ac.kr", nickname="참여덕새")
+    login(client, email="member12@duksung.ac.kr")
+    res_guest = client.get(f"/pots/{pot.id}")
+    assert res_guest.status_code == 200
+    assert "내 주문 입력하고 신청하기" in res_guest.text
+
+    # 3) 해당 회원의 참여 신청(PENDING)이 DB에 있을 때 조회 -> '내 신청 보기' 노출
+    member = db.scalar(select(User).where(User.school_email == "member12@duksung.ac.kr"))
+    db.add(
+        Participation(
+            pot_id=pot.id,
+            user_id=member.id,
+            item_total=10000,
+            held_amount=13000,
+            status=ParticipationStatus.PENDING.value,
+        )
+    )
+    db.commit()
+
+    res_participant = client.get(f"/pots/{pot.id}")
+    assert res_participant.status_code == 200
+    assert "내 신청 보기" in res_participant.text
+
+
+# ---------- 5. 팟 정보 수정 (403 권한 제한 & 신청자 존재 시 금액 수정 제한) ----------
+def test_edit_pot_forbidden_for_non_host(client, db):
+    signup(client, school_email="host1234@duksung.ac.kr", nickname="총대덕새")
+    login(client, email="host1234@duksung.ac.kr")
+    post_form(client, "/pots", _valid_pot_form(), token_from="/pots/new")
+    pot = db.scalar(select(Pot))
+
+    # 총대가 아닌 다른 회원으로 로그인
+    signup(client, school_email="other123@duksung.ac.kr", nickname="타인덕새")
+    login(client, email="other123@duksung.ac.kr")
+
+    # 수정 화면 접근(GET) -> 403
+    res_get = client.get(f"/pots/{pot.id}/edit")
+    assert res_get.status_code == 403
+
+    # 수정 제출(POST) -> 403
+    res_post = post_form(
+        client,
+        f"/pots/{pot.id}/edit",
+        {
+            "title": "해킹 시도 제목",
+            "description": "설명",
+            "category": "배달",
+            "site_name": "배민",
+            "goal_amount": "10000",
+            "delivery_fee": "0",
+            "free_delivery_min": "",
+            "pickup_place": "정문",
+            "deadline": _future_deadline(4),
+        },
+        token_from="/pots/new",
+    )
+    assert res_post.status_code == 403
+
+
+def test_edit_pot_success_and_amount_locked_when_applicant_exists(client, db):
+    signup(client, school_email="host1234@duksung.ac.kr", nickname="총대덕새")
+    login(client, email="host1234@duksung.ac.kr")
+    post_form(
+        client,
+        "/pots",
+        _valid_pot_form(
+            title="원래 제목",
+            goal_amount="20000",
+            delivery_fee="3000",
+            free_delivery_min="30000",
+            pickup_place="가온1관 로비",
+        ),
+        token_from="/pots/new",
+    )
+    pot = db.scalar(select(Pot))
+
+    # 1) 신청자가 없을 때는 금액 필드까지 모두 정상 수정 가능
+    res_unlocked = post_form(
+        client,
+        f"/pots/{pot.id}/edit",
+        {
+            "title": "1차 수정 제목",
+            "description": "수정된 안내 문구",
+            "category": "배달",
+            "site_name": "배달의민족",
+            "goal_amount": "25000",
+            "delivery_fee": "4000",
+            "free_delivery_min": "35000",
+            "pickup_place": "가온2관 로비",
+            "deadline": _future_deadline(5),
+        },
+        token_from=f"/pots/{pot.id}/edit",
+    )
+    assert res_unlocked.status_code == 303
+    db.refresh(pot)
+    assert pot.title == "1차 수정 제목"
+    assert pot.goal_amount == 25000
+    assert pot.delivery_fee == 4000
+    assert pot.free_delivery_min == 35000
+    assert pot.pickup_place == "가온2관 로비"
+
+    # 2) 참여 신청이 1건 추가된 이후에는 금액 잠금(amount_locked=True) 적용
+    signup(client, school_email="member12@duksung.ac.kr", nickname="참여덕새")
+    member = db.scalar(select(User).where(User.school_email == "member12@duksung.ac.kr"))
+    db.add(
+        Participation(
+            pot_id=pot.id,
+            user_id=member.id,
+            item_total=12000,
+            held_amount=16000,
+            status=ParticipationStatus.PENDING.value,
+        )
+    )
+    db.commit()
+
+    # 수정 화면에 금액 잠금 안내 문구 노출 확인
+    edit_page = client.get(f"/pots/{pot.id}/edit")
+    assert edit_page.status_code == 200
+    assert "목표 금액, 배송비, 무료배달 기준은 바꿀 수 없어요" in edit_page.text
+
+    # POST로 금액 변경을 함께 요청해도 제목·수령 장소·설명만 바뀌고 금액은 기존 값 유지
+    res_locked = post_form(
+        client,
+        f"/pots/{pot.id}/edit",
+        {
+            "title": "2차 수정 제목",
+            "description": "다시 수정된 안내 문구",
+            "category": "배달",
+            "site_name": "배달의민족",
+            "goal_amount": "99000",
+            "delivery_fee": "0",
+            "free_delivery_min": "99000",
+            "pickup_place": "국제기숙사 로비",
+            "deadline": _future_deadline(6),
+        },
+        token_from=f"/pots/{pot.id}/edit",
+    )
+    assert res_locked.status_code == 303
+    db.refresh(pot)
+    assert pot.title == "2차 수정 제목"
+    assert pot.description == "다시 수정된 안내 문구"
+    assert pot.pickup_place == "국제기숙사 로비"
+    assert pot.goal_amount == 25000
+    assert pot.delivery_fee == 4000
+    assert pot.free_delivery_min == 35000

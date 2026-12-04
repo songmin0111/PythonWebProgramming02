@@ -52,6 +52,11 @@ class User(Base):
     # 김지원 추가 - 파이썬에서 user.hosted_pots로 내가 만든 팟 목록을 바로 꺼내기 위한 편의 연결선
     hosted_pots: Mapped[list["Pot"]] = relationship(back_populates="host")
 
+    # 팟 상세 화면(detail.html) 상단에 '총대 정산 완료 N회' 신뢰도 지표를 표시하기 위한 계산 프로퍼티
+    @property
+    def settled_host_count(self) -> int:
+        """총대로 정산 완료한 팟 횟수"""
+        return sum(1 for p in self.hosted_pots if p.status == PotStatus.SETTLED.value)
 
 
 class LedgerEntry(Base):
