@@ -852,6 +852,35 @@ def join_pot(
 
     return RedirectResponse(f"/pots/{pot_id}/joined", status_code=303)
 
+@router.get(
+    "/{pot_id}/joined",
+    summary="참여 신청 완료 및 내 신청 현황 화면",
+    response_class=HTMLResponse,
+)
+def pot_joined_page(
+    pot_id: int,
+    request: Request,
+    user: User = Depends(require_login),
+    db: Session = Depends(get_db),
+):
+    try:
+        pot, participation = pot_service.get_my_participation_status(db, pot_id, user)
+    except pot_service.PotNotFound:
+        raise HTTPException(status_code=404, detail="존재하지 않는 팟이에요")
+    except pot_service.ParticipationNotFound:
+        raise HTTPException(status_code=404, detail="참여 신청 내역이 없어요")
+
+    return render(
+        request,
+        "pots/joined.html",
+        {
+            "user": user,
+            "active_tab": "home",
+            "pot": pot,
+            "participation": participation,
+        },
+    )
+
 # ---------- 팟 상세 조회 (정적 경로 /new 보다 아래에 배치) ----------
 @router.get("/{pot_id}", summary="팟 상세 조회 화면", response_class=HTMLResponse)
 def pot_detail(

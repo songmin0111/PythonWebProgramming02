@@ -16,9 +16,15 @@
   </div>
 </section>
 
-<form class="flex flex-col gap-2 px-6 py-3.5" method="post" action="/pots/{{ pot.id }}/leave">
-  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-  <button class="cta" type="submit">신청 취소하고 환불받기</button>
-  <a class="cta-outline" href="/pots/{{ pot.id }}/joined">돌아가기</a>
-</form>
+<div class="flex flex-col gap-2 px-6 py-3.5">
+  {# [feat/#28] 다른 팀원 작성 템플릿(leave.html)이지만, 수정 버튼도 취소 버튼과 같은 와인색(.cta) 버튼으로 맞추기 위해 GET 폼+submit 버튼으로 구성 #}
+  <form method="get" action="/pots/{{ pot.id }}/join/edit">
+    <button class="cta" type="submit">신청 내용 수정하기</button>
+  </form>
+  <form method="post" action="/pots/{{ pot.id }}/leave">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button class="cta" type="submit">신청 취소하고 환불받기</button>
+  </form>
+  <a class="cta-outline" href=dp"/pots/{{ pot.id }}/joined">돌아가기</a>
+</div>
 {% endblock %}
