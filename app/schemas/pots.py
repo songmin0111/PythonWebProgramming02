@@ -226,3 +226,44 @@ class PotUpdateForm(BaseModel):
         if self.free_delivery_min is not None and self.free_delivery_min < self.goal_amount:
             raise ValueError("무료배달 기준 금액은 목표 금액보다 작을 수 없어요")
         return self
+
+REQUEST_NOTE_MAX = 100
+LINK_MAX = 300
+
+
+class ParticipationUpdateForm(BaseModel):
+    """참여 신청 수정 입력값 검증 스키마 (총대 수락 전 PENDING 상태에서만 수정 가능)"""
+    items: list[OrderItemInput]
+    request_note: str | None = None
+    link: str | None = None
+
+    @field_validator("items")
+    @classmethod
+    def _items(cls, v: list[OrderItemInput]) -> list[OrderItemInput]:
+        if not v:
+            raise ValueError("주문 항목을 1개 이상 입력해 주세요")
+        return v
+
+    @field_validator("request_note")
+    @classmethod
+    def _request_note(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        v = v.strip()
+        if len(v) > REQUEST_NOTE_MAX:  # DB Participation.request_note String(100) 제약과 일치
+            raise ValueError("요청사항은 100자 이하로 입력해 주세요")
+        return v or None
+
+    @field_validator("link")
+    @classmethod
+    def _link(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        v = v.strip()
+        if not v:
+            return None
+        if len(v) > LINK_MAX:  # DB Participation.link String(300) 제약과 일치
+            raise ValueError("상품 링크는 300자 이하로 입력해 주세요")
+        if not (v.startswith("http://") or v.startswith("https://")):
+            raise ValueError("상품 링크는 http:// 또는 https://로 시작해야 해요")
+        return v

@@ -257,8 +257,11 @@ class Participation(Base):
     user: Mapped[User] = relationship()
 
     # 템플릿 변수 약속(Participation.items 및 is_host) ---
-    items: Mapped[list["OrderItem"]] = relationship(back_populates="participation")
-
+    items: Mapped[list["OrderItem"]] = relationship(
+    back_populates="participation",
+    cascade="all, delete-orphan",
+    )
+    
     @property
     def is_host(self) -> bool:
         """총대 본인 신청 여부"""
