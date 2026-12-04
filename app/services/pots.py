@@ -1,8 +1,11 @@
 """공동구매 팟 생성 및 목록 조회 비즈니스 로직 (라우터가 아닌 서비스에 배치)"""
+from datetime import datetime, timezone
+
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.models import (
+    Comment,
     OrderItem,
     Participation,
     ParticipationStatus,
@@ -11,7 +14,7 @@ from app.models import (
     PotStatus,
     User,
 )
-from app.schemas.pots import PotCreateForm
+from app.schemas.pots import PotCreateForm, PotUpdateForm
 
 
 def create_pot(db: Session, host: User, data: PotCreateForm) -> Pot:
@@ -118,3 +121,89 @@ def get_my_pot_ids(db: Session, user: User | None) -> set[int]:
         Participation.status.in_(active_statuses),
     )
     return set(db.scalars(stmt).all())
+
+class PotNotFound(Exception):
+    """존재하지 않는 공동구매 팟"""
+
+
+class NotPotHost(Exception):
+    """해당 팟의 총대가 아님"""
+
+
+def get_pot_detail(
+    db: Session,
+    pot_id: int,
+    user: User | None,
+) -> tuple[Pot, bool, Participation | None, bool]:
+    """팟 상세 조회 및 사용자 역할별 상태(is_host, my_participation, can_join) 반환"""
+    stmt = (
+        select(Pot)
+        .options(
+            joinedload(Pot.host),
+            joinedload(Pot.participations).joinedload(Participation.user),
+            joinedload(Pot.participations).joinedload(Participation.items),
+            joinedload(Pot.comments).joinedload(Comment.user),
+        )
+        .where(Pot.id == pot_id)
+    )
+    pot = db.scalars(stmt).unique().first()
+    if pot is None:
+        raise PotNotFound
+
+    is_host = user is not None and pot.host_id == user.id
+
+    active_statuses = {
+        ParticipationStatus.PENDING.value,
+        ParticipationStatus.ACCEPTED.value,
+        ParticipationStatus.CONFIRMED.value,
+        ParticipationStatus.SETTLED.value,
+    }
+    my_participation: Participation | None = None
+    if user is not None:
+        for p in pot.participations:
+            if p.user_id == user.id and p.status in active_statuses:
+                my_participation = p
+                break
+
+    deadline = pot.deadline
+    if deadline.tzinfo is None:
+        deadline = deadline.replace(tzinfo=timezone.utc)
+    is_before_deadline = deadline > datetime.now(timezone.utc)
+
+    can_join = (
+        pot.status == PotStatus.RECRUITING.value
+        and is_before_deadline
+        and not is_host
+        and my_participation is None
+    )
+    return pot, is_host, my_participation, can_join
+
+
+def has_other_applicants(pot: Pot) -> bool:
+    """총대 외에 유효한 참여 신청(취소 제외)이 존재하는지 여부"""
+    return any(
+        p.user_id != pot.host_id and p.status != ParticipationStatus.CANCELED.value
+        for p in pot.participations
+    )
+
+
+def update_pot(db: Session, pot: Pot, user: User, data: PotUpdateForm) -> Pot:
+    """총대 본인의 팟 정보 수정 (참여 신청이 존재하면 금액 관련 필드는 수정 제한)"""
+    if pot.host_id != user.id:
+        raise NotPotHost
+
+    pot.title = data.title
+    pot.description = data.description
+    pot.category = data.category
+    pot.site_name = data.site_name
+    pot.pickup_place = data.pickup_place
+    pot.deadline = data.deadline
+
+    if not has_other_applicants(pot):
+        pot.goal_amount = data.goal_amount
+        pot.delivery_fee = data.delivery_fee
+        pot.free_delivery_min = data.free_delivery_min
+
+    db.commit()
+    db.refresh(pot)
+    return pot

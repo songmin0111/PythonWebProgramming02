@@ -1,5 +1,5 @@
 """공동구매 팟 화면·폼 라우터 (/pots)"""
-from fastapi import APIRouter, Depends, Form, Query, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
@@ -7,8 +7,8 @@ from sqlalchemy.orm import Session
 from app.core.csrf import verify_csrf
 from app.database import get_db
 from app.dependencies import get_current_user, require_login
-from app.models import PotCategory, User
-from app.schemas.pots import OrderItemInput, PotCreateForm
+from app.models import Pot, PotCategory, User
+from app.schemas.pots import OrderItemInput, PotCreateForm, PotUpdateForm
 from app.services import pots as pot_service
 from app.templating import render
 
@@ -65,9 +65,11 @@ def _form_page(
     status: int = 200,
     errors: dict | None = None,
     values: dict | None = None,
+    pot: Pot | None = None,
+    amount_locked: bool = False,
 ):
     form_values = dict(values) if values else {}
-    if not form_values.get("items"):
+    if pot is None and not form_values.get("items"):
         form_values["items"] = [{"name": "", "qty": 1, "price": ""}]
 
     return render(
@@ -75,17 +77,16 @@ def _form_page(
         "pots/form.html",
         {
             "user": user,
-            "active_tab": "new",
-            "pot": None,
+            "active_tab": "home" if pot else "new",
+            "pot": pot,
             "values": form_values,
             "errors": errors or {},
             "categories": CATEGORIES,
-            "amount_locked": False,
+            "amount_locked": amount_locked,
             "description_examples": DESCRIPTION_EXAMPLES,
         },
         status_code=status,
     )
-
 
 @router.get("/new", summary="팟 만들기 화면", response_class=HTMLResponse)
 def new_pot_page(request: Request, user: User = Depends(require_login)):
@@ -206,3 +207,147 @@ def create_pot(
 
     pot = pot_service.create_pot(db, user, data)
     return RedirectResponse(f"/pots/{pot.id}", status_code=303)
+
+# ---------- 팟 정보 수정 ----------
+@router.get("/{pot_id}/edit", summary="팟 수정 화면", response_class=HTMLResponse)
+def edit_pot_page(
+    pot_id: int,
+    request: Request,
+    user: User = Depends(require_login),
+    db: Session = Depends(get_db),
+):
+    try:
+        pot, is_host, _, _ = pot_service.get_pot_detail(db, pot_id, user)
+    except pot_service.PotNotFound:
+        raise HTTPException(status_code=404, detail="존재하지 않는 팟이에요")
+
+    if not is_host:
+        raise HTTPException(status_code=403, detail="총대만 팟을 수정할 수 있어요")
+
+    amount_locked = pot_service.has_other_applicants(pot)
+    return _form_page(request, user, pot=pot, amount_locked=amount_locked)
+
+
+@router.post(
+    "/{pot_id}/edit",
+    dependencies=[Depends(verify_csrf)],
+    summary="팟 수정 처리",
+    response_class=HTMLResponse,
+    status_code=303,
+)
+def edit_pot(
+    pot_id: int,
+    request: Request,
+    title: str = Form(""),
+    description: str = Form(""),
+    category: str = Form(""),
+    site_name: str = Form(""),
+    goal_amount: str = Form(""),
+    delivery_fee: str = Form(""),
+    free_delivery_min: str = Form(""),
+    pickup_place: str = Form(""),
+    deadline: str = Form(""),
+    user: User = Depends(require_login),
+    db: Session = Depends(get_db),
+):
+    try:
+        pot, is_host, _, _ = pot_service.get_pot_detail(db, pot_id, user)
+    except pot_service.PotNotFound:
+        raise HTTPException(status_code=404, detail="존재하지 않는 팟이에요")
+
+    if not is_host:
+        raise HTTPException(status_code=403, detail="총대만 팟을 수정할 수 있어요")
+
+    amount_locked = pot_service.has_other_applicants(pot)
+    errors: dict[str, str] = {}
+
+    if amount_locked:
+        goal_val = pot.goal_amount
+        fee_val = pot.delivery_fee
+        free_min_val = pot.free_delivery_min
+    else:
+        try:
+            goal_val = int(goal_amount)
+        except ValueError:
+            errors["goal_amount"] = "목표 금액을 숫자로 입력해 주세요"
+            goal_val = 0
+
+        try:
+            fee_val = int(delivery_fee)
+        except ValueError:
+            errors["delivery_fee"] = "배송비를 숫자로 입력해 주세요"
+            fee_val = -1
+
+        free_min_val = None
+        if free_delivery_min.strip():
+            try:
+                free_min_val = int(free_delivery_min)
+            except ValueError:
+                errors["free_delivery_min"] = "무료배달 기준 금액을 숫자로 입력해 주세요"
+
+    values = {
+        "title": title,
+        "description": description,
+        "category": category,
+        "site_name": site_name,
+        "goal_amount": str(pot.goal_amount) if amount_locked else goal_amount,
+        "delivery_fee": str(pot.delivery_fee) if amount_locked else delivery_fee,
+        "free_delivery_min": (
+            str(pot.free_delivery_min or "") if amount_locked else free_delivery_min
+        ),
+        "pickup_place": pickup_place,
+        "deadline": deadline,
+    }
+
+    if not deadline.strip():
+        errors["deadline"] = "모집 마감 시각을 선택해 주세요"
+
+    if errors:
+        return _form_page(request, user, 400, errors, values, pot=pot, amount_locked=amount_locked)
+
+    try:
+        data = PotUpdateForm(
+            title=title,
+            description=description,
+            category=category,
+            site_name=site_name,
+            goal_amount=goal_val,
+            delivery_fee=fee_val,
+            free_delivery_min=free_min_val,
+            pickup_place=pickup_place,
+            deadline=deadline,  # type: ignore[arg-type]
+        )
+    except ValidationError as e:
+        for err in e.errors():
+            errors[str(err["loc"][0]) if err["loc"] else "free_delivery_min"] = _msg(err)
+        return _form_page(request, user, 400, errors, values, pot=pot, amount_locked=amount_locked)
+
+    pot_service.update_pot(db, pot, user, data)
+    return RedirectResponse(f"/pots/{pot.id}", status_code=303)
+
+
+# ---------- 팟 상세 조회 (정적 경로 /new 보다 아래에 배치) ----------
+@router.get("/{pot_id}", summary="팟 상세 조회 화면", response_class=HTMLResponse)
+def pot_detail(
+    pot_id: int,
+    request: Request,
+    user: User | None = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    try:
+        pot, is_host, my_participation, can_join = pot_service.get_pot_detail(db, pot_id, user)
+    except pot_service.PotNotFound:
+        raise HTTPException(status_code=404, detail="존재하지 않는 팟이에요")
+
+    return render(
+        request,
+        "pots/detail.html",
+        {
+            "user": user,
+            "active_tab": "home",
+            "pot": pot,
+            "is_host": is_host,
+            "my_participation": my_participation,
+            "can_join": can_join,
+        },
+    )

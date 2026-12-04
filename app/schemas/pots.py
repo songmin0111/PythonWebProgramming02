@@ -138,3 +138,91 @@ class PotCreateForm(BaseModel):
         if self.free_delivery_min is not None and self.free_delivery_min < self.goal_amount:
             raise ValueError("무료배달 기준 금액은 목표 금액보다 작을 수 없어요")
         return self
+
+
+class PotUpdateForm(BaseModel):
+    """공동구매 팟 정보 수정 입력값 검증 스키마"""
+    title: str
+    description: str
+    category: str
+    site_name: str
+    goal_amount: int
+    delivery_fee: int
+    free_delivery_min: int | None = None
+    pickup_place: str
+    deadline: datetime
+
+    @field_validator("title")
+    @classmethod
+    def _title(cls, v: str) -> str:
+        v = v.strip()
+        if not TITLE_MIN <= len(v) <= TITLE_MAX:
+            raise ValueError("제목을 1~100자로 입력해 주세요")
+        return v
+
+    @field_validator("description")
+    @classmethod
+    def _description(cls, v: str) -> str:
+        v = v.strip()
+        if not DESCRIPTION_MIN <= len(v) <= DESCRIPTION_MAX:
+            raise ValueError("멤버에게 전할 말은 1~200자로 입력해 주세요")
+        return v
+
+    @field_validator("category")
+    @classmethod
+    def _category(cls, v: str) -> str:
+        if v not in {c.value for c in PotCategory}:
+            raise ValueError("올바른 카테고리를 선택해 주세요")
+        return v
+
+    @field_validator("site_name")
+    @classmethod
+    def _site_name(cls, v: str) -> str:
+        v = v.strip()
+        if not SITE_NAME_MIN <= len(v) <= SITE_NAME_MAX:
+            raise ValueError("구매 사이트(가게명)는 1~50자로 입력해 주세요")
+        return v
+
+    @field_validator("goal_amount")
+    @classmethod
+    def _goal_amount(cls, v: int) -> int:
+        if v <= 0:
+            raise ValueError("목표 금액은 0원보다 커야 해요")
+        return v
+
+    @field_validator("delivery_fee")
+    @classmethod
+    def _delivery_fee(cls, v: int) -> int:
+        if v < 0:
+            raise ValueError("배송비는 0원 이상이어야 해요")
+        return v
+
+    @field_validator("free_delivery_min")
+    @classmethod
+    def _free_delivery_min(cls, v: int | None) -> int | None:
+        if v is not None and v <= 0:
+            raise ValueError("무료배달 기준 금액은 0원보다 커야 해요")
+        return v
+
+    @field_validator("pickup_place")
+    @classmethod
+    def _pickup_place(cls, v: str) -> str:
+        v = v.strip()
+        if not PICKUP_PLACE_MIN <= len(v) <= PICKUP_PLACE_MAX:
+            raise ValueError("수령 장소는 1~100자로 입력해 주세요")
+        return v
+
+    @field_validator("deadline")
+    @classmethod
+    def _deadline(cls, v: datetime) -> datetime:
+        if v.tzinfo is None:
+            v = v.replace(tzinfo=timezone.utc)
+        if v <= datetime.now(timezone.utc):
+            raise ValueError("마감 시각은 현재 시각보다 이후여야 해요")
+        return v
+
+    @model_validator(mode="after")
+    def _check_amounts(self):
+        if self.free_delivery_min is not None and self.free_delivery_min < self.goal_amount:
+            raise ValueError("무료배달 기준 금액은 목표 금액보다 작을 수 없어요")
+        return self
