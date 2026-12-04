@@ -134,3 +134,20 @@ def test_me_does_not_show_other_users_items(client, db):
     assert "참여 중인 팟이 없어요" in client.get("/me").text
     assert "아직 연 팟이 없어요" in client.get("/me?tab=hosted").text
     assert "아직 끝난 팟이 없어요" in client.get("/me?tab=done").text
+
+
+def test_me_hosted_tab_shows_request_management(client, db):
+    _setup(client, db)
+    recruiting = db.scalar(select(Pot).where(Pot.title == "내가 연 모집팟"))
+    signup(client, school_email="third123@duksung.ac.kr", nickname="새덕새")
+    third = db.scalar(select(User).where(User.school_email == "third123@duksung.ac.kr"))
+    _join(db, recruiting, third, ParticipationStatus.PENDING.value)
+    login(client, email=ME)
+
+    text = client.get("/me?tab=hosted").text
+    # 모집 중인 팟에만 신청 관리 줄, 정산 끝난 팟에는 없음
+    assert text.count("신청 관리") == 1
+    assert "대기 1건" in text
+    assert f'href="/pots/{recruiting.id}/requests"' in text
+    # 다른 탭에서도 "내가 연 팟" 칩에 대기 신청 수 표시
+    assert 'aria-label="수락 대기 신청 1건"' in client.get("/me").text

@@ -4,12 +4,14 @@
 {% block content %}
 {# 34 참여 중 · 35 내가 연 팟 · 36 완료 내역.
    tab: "joined" · "hosted" · "done", counts: {joined, settled, refunded},
-   participations: 내 신청 목록 (joined·done 탭), pots: 내가 연 팟 (hosted 탭), host_received(pot): 총대가 받은 정산 포인트 #}
+   participations: 내 신청 목록 (joined·done 탭), pots: 내가 연 팟 (hosted 탭), host_received(pot): 총대가 받은 정산 포인트,
+   counts.pending_requests: 내가 연 팟에 들어온 수락 대기 신청 수 (내가 연 팟 탭 칩에 표시) #}
 {% set tabs = [("joined", "참여 중"), ("hosted", "내가 연 팟"), ("done", "완료")] %}
 
 {# 카드 한 장 (Figma PotCard). label: 오른쪽 위 상태 문구, amount: 굵은 금액 줄, href: 누르면 갈 화면
-   오른쪽 아래 "확정/신청 명"과 칸 막대: 신청한 사람 수만큼 칸, 확정된 사람 수만큼 채움 (총대 포함) #}
-{% macro card(pot, label, amount, href) %}
+   오른쪽 아래 "확정/신청 명"과 칸 막대: 신청한 사람 수만큼 칸, 확정된 사람 수만큼 채움 (총대 포함)
+   manage: 총대 카드면 맨 아래에 "신청 관리" 줄 (수락 대기 신청이 있으면 건수 표시) #}
+{% macro card(pot, label, amount, href, manage=False) %}
 {% set total = pot.applicant_count %}
 {% set filled = pot.accepted|length %}
 <a class="flex flex-col gap-2.5 rounded-[20px] bg-white p-4 text-ink no-underline" href="{{ href }}">
@@ -28,6 +30,13 @@
     <span class="h-1.5 flex-1 rounded-[3px] {{ 'bg-primary' if i < filled else 'bg-line' }}"></span>
     {% endfor %}
   </div>
+  {% if manage %}
+  {% set waiting = pot.pending|length %}
+  <span class="mt-1 flex h-10 items-center justify-center gap-1.5 rounded-cta border border-line text-body-sm font-semibold text-primary">
+    신청 관리
+    {% if waiting %}<span class="rounded-full bg-primary px-2 py-0.5 text-small font-bold text-white">대기 {{ waiting }}건</span>{% endif %}
+  </span>
+  {% endif %}
 </a>
 {% endmacro %}
 
@@ -58,7 +67,7 @@
 
   <nav class="flex gap-2" aria-label="마이 목록">
     {% for key, label in tabs %}
-    <a class="filter-chip-line" href="/me?tab={{ key }}" {% if tab == key %}aria-current="true"{% endif %}>{{ label }}</a>
+    <a class="filter-chip-line" href="/me?tab={{ key }}" {% if tab == key %}aria-current="true"{% endif %}>{{ label }}{% if key == "hosted" and counts.pending_requests %} <span class="ml-0.5 inline-flex size-4.5 items-center justify-center rounded-full bg-primary align-middle text-[11px] font-bold text-white" aria-label="수락 대기 신청 {{ counts.pending_requests }}건">{{ counts.pending_requests }}</span>{% endif %}</a>
     {% endfor %}
   </nav>
 
@@ -93,7 +102,7 @@
       {% else %}
         {% set amount = pot.accepted_total|won ~ " 모임" %}
       {% endif %}
-      {{ card(pot, labels.get(pot.status) or pot.deadline|deadline_text, amount, "/pots/" ~ pot.id ~ "/requests") }}
+      {{ card(pot, labels.get(pot.status) or pot.deadline|deadline_text, amount, "/pots/" ~ pot.id ~ "/requests", manage=pot.status not in ["SETTLED", "CANCELED"]) }}
     {% else %}
       <p class="pt-10 text-center text-body-sm text-ink-sub">아직 연 팟이 없어요</p>
       <a class="cta-outline" href="/pots/new">직접 팟 열기</a>

@@ -1,5 +1,5 @@
 """마이 화면(/me) 조회: 참여 중 · 내가 연 팟 · 완료 내역"""
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.models import Participation, ParticipationStatus, Pot, PotStatus, User
@@ -61,6 +61,20 @@ def host_received(pot: Pot) -> int:
     )
 
 
+def pending_request_count(db: Session, user: User) -> int:
+    """내가 연 팟(모집 중)에 들어온 수락 대기 신청 수"""
+    stmt = (
+        select(func.count(Participation.id))
+        .join(Pot, Pot.id == Participation.pot_id)
+        .where(
+            Pot.host_id == user.id,
+            Pot.status == PotStatus.RECRUITING.value,
+            Participation.status == ParticipationStatus.PENDING.value,
+        )
+    )
+    return int(db.scalar(stmt) or 0)
+
+
 def get_my_page(db: Session, user: User, tab: str) -> dict:
     """마이 화면 변수: tab, counts, participations(joined·done 탭), pots(hosted 탭)"""
     tab = tab if tab in TABS else "joined"
@@ -72,6 +86,7 @@ def get_my_page(db: Session, user: User, tab: str) -> dict:
         "joined": len(joined),
         "settled": sum(1 for p in done if p.status == ParticipationStatus.SETTLED.value),
         "refunded": sum(1 for p in done if not p.is_host and p.status in REFUNDED_STATUSES),
+        "pending_requests": pending_request_count(db, user),
     }
 
     pots: list[Pot] = []
