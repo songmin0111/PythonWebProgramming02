@@ -142,10 +142,11 @@ def toss_confirm(payment_key: str, order_id: str, amount: int) -> dict:
 
 
 def confirm_charge(
-    db: Session, user: User, payment_key: str, order_id: str, amount: int, confirm=toss_confirm,
+    db: Session, user: User, payment_key: str, order_id: str, amount: int, confirm=None,
 ) -> PaymentOrder:
     """successUrl 처리: 금액 검증 → 토스 승인 → 잔액 증가 + 원장 CHARGE(+) + 주문 DONE.
     READY 조건으로 상태를 바꿔 같은 주문을 두 번 충전하지 않음"""
+    confirm = confirm or toss_confirm  # 테스트에서 toss_confirm을 바꿔 끼울 수 있게 호출 시점에 찾음
     order = get_my_order(db, user, order_id)
     if order.status == PaymentStatus.DONE.value:
         return order  # 새로고침 등으로 다시 들어온 경우: 이미 충전됨
