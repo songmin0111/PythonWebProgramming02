@@ -1170,3 +1170,81 @@ def test_order_pot_success_updates_status_and_ordered_at(client, db):
     db.refresh(pot)
     assert pot.status == PotStatus.ORDERED.value
     assert pot.ordered_at is not None
+
+# ---------- 12. 댓글 작성 및 상세 조회 반영 (POST /pots/{pot_id}/comments) ----------
+def test_create_comment_requires_login_and_404_for_missing_pot(client, db):
+    # 1) 비로그인 요청 시 차단 확인 (CSRF 선검증 시 403, 인증 리다이렉트 시 303)
+    res_unauth = client.post("/pots/1/comments", data={"content": "안녕하세요"})
+    assert res_unauth.status_code in (303, 403)
+    if res_unauth.status_code == 303:
+        assert "/login" in res_unauth.headers["location"]
+
+    # 2) 존재하지 않는 팟 요청 시 404
+    signup(client, school_email="host1234@duksung.ac.kr", nickname="총대덕새")
+    login(client, email="host1234@duksung.ac.kr")
+
+    res_404 = post_form(
+        client,
+        "/pots/99999/comments",
+        {"content": "없는 팟 댓글"},
+        token_from="/pots/new",
+    )
+    assert res_404.status_code == 404
+
+
+def test_create_comment_rejects_empty_or_overlong_content_400(client, db):
+    from app.models import Comment
+
+    signup(client, school_email="host1234@duksung.ac.kr", nickname="총대덕새")
+    login(client, email="host1234@duksung.ac.kr")
+    post_form(client, "/pots", _valid_pot_form(title="댓글 검증 팟"), token_from="/pots/new")
+    pot = db.scalar(select(Pot))
+
+    # 1) 빈 값 / 공백만 있는 입력 -> 400
+    res_empty = post_form(
+        client,
+        f"/pots/{pot.id}/comments",
+        {"content": "   "},
+        token_from="/pots/new",
+    )
+    assert res_empty.status_code == 400
+
+    # 2) 300자 초과 입력 -> 400
+    res_too_long = post_form(
+        client,
+        f"/pots/{pot.id}/comments",
+        {"content": "가" * 301},
+        token_from="/pots/new",
+    )
+    assert res_too_long.status_code == 400
+
+    assert list(db.scalars(select(Comment).where(Comment.pot_id == pot.id)).all()) == []
+
+
+def test_create_comment_success_and_shown_on_detail(client, db):
+    from app.models import Comment
+
+    signup(client, school_email="host1234@duksung.ac.kr", nickname="총대덕새")
+    login(client, email="host1234@duksung.ac.kr")
+    post_form(client, "/pots", _valid_pot_form(title="댓글 정상 팟"), token_from="/pots/new")
+    pot = db.scalar(select(Pot))
+
+    signup(client, school_email="member12@duksung.ac.kr", nickname="참여덕새")
+    login(client, email="member12@duksung.ac.kr")
+
+    res = post_form(
+        client,
+        f"/pots/{pot.id}/comments",
+        {"content": "  수령 시간 6시 반 괜찮나요?  "},
+        token_from="/pots/new",
+    )
+    assert res.status_code == 303
+    assert res.headers["location"] == f"/pots/{pot.id}"
+
+    comments = list(db.scalars(select(Comment).where(Comment.pot_id == pot.id)).all())
+    assert len(comments) == 1
+    assert comments[0].content == "수령 시간 6시 반 괜찮나요?"
+
+    detail_res = client.get(f"/pots/{pot.id}")
+    assert detail_res.status_code == 200
+    assert "수령 시간 6시 반 괜찮나요?" in detail_res.text

@@ -1052,6 +1052,28 @@ def confirm_receipt_action(
 
     return RedirectResponse(f"/pots/{pot_id}/confirmed", status_code=303)
 
+# ---------- 팟 댓글 작성 ----------
+@router.post(
+    "/{pot_id}/comments",
+    dependencies=[Depends(verify_csrf)],
+    summary="팟 댓글 작성",
+    response_class=HTMLResponse,
+    status_code=303,
+)
+def create_pot_comment_action(
+    pot_id: int,
+    content: str = Form("", description="댓글 내용 (1~300자)"),
+    user: User = Depends(require_login),
+    db: Session = Depends(get_db),
+):
+    try:
+        pot_service.create_comment(db, pot_id, user, content=content)
+    except pot_service.PotNotFound:
+        raise HTTPException(status_code=404, detail="존재하지 않는 팟이에요")
+    except pot_service.InvalidPotState as e:
+        raise HTTPException(status_code=400, detail=str(e) or "댓글을 작성할 수 없어요")
+
+    return RedirectResponse(f"/pots/{pot_id}", status_code=303)
 
 # ---------- 팟 상세 조회 (정적 경로 /new 보다 아래에 배치) ----------
 @router.get("/{pot_id}", summary="팟 상세 조회 화면", response_class=HTMLResponse)

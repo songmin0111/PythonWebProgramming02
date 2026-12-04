@@ -89,7 +89,9 @@
       <dd class="m-0 font-medium text-ink">{{ pot.deadline|deadline_clock }}</dd>
     </div>
   </dl>
+  {% endif %}
 
+  {# #40 댓글 영역: 모집 마감(closed) 후에도 내역 조회·작성이 가능하도록 if/else 블록 밖으로 이동 #}
   <div class="flex flex-col gap-3">
     <h2 class="text-body font-bold text-ink">댓글 {{ pot.comments|length }}</h2>
     {% for c in pot.comments %}
@@ -111,7 +113,6 @@
         type="submit">등록</button>
     </form>
   </div>
-  {% endif %}
 </section>
 
 <div class="px-6 py-3.5">
