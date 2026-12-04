@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}팟 취소 · 덕팟{% endblock %}
+{% block content %}
+{# 21 팟 취소 확인 (총대). refund_total: 확정 + 대기 참여자의 보관 포인트 합계 (총대 몫 제외) #}
+{% from "_macros.html" import row %}
+{% set members = pot.accepted|rejectattr("is_host")|list %}
+
+{% with title="팟 취소", back_url="/pots/" ~ pot.id ~ "/requests" %}{% include "_page_header.html" %}{% endwith %}
+
+<section class="flex flex-1 flex-col gap-4 px-6 pt-3 pb-2">
+  <h1 class="text-large font-bold text-ink">팟을 취소할까요?</h1>
+  <p class="text-caption text-ink-sub">주문 전까지만 취소할 수 있어요</p>
+  <div class="summary-box">
+    {% for p in members %}
+    {{ row("확정 · " ~ p.user.nickname, p.held_amount|points) }}
+    {% endfor %}
+    {% for p in pot.pending %}
+    {{ row("신청 대기 · " ~ p.user.nickname, p.held_amount|points) }}
+    {% endfor %}
+    {{ row("환불 합계", refund_total|points, "success") }}
+  </div>
+  <p class="text-small text-ink-mute">
+    {%- if members or pot.pending -%}
+    취소하면 보관 중인 포인트가 모두 바로 환불돼요.
+    {%- else -%}
+    아직 신청한 사람이 없어서 환불할 포인트가 없어요.
+    {%- endif -%}
+  </p>
+</section>
+
+<div class="flex flex-col gap-2 px-6 py-3.5">
+  <form method="post" action="/pots/{{ pot.id }}/cancel">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button class="cta" type="submit">팟 취소하고 전액 환불</button>
+  </form>
+  <a class="cta-outline" href="/pots/{{ pot.id }}/requests">돌아가기</a>
+</div>
+{% endblock %}

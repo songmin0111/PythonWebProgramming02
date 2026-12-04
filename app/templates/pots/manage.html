@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}내 팟 관리 · 덕팟{% endblock %}
 {% block content %}
-{# 15 신청 관리 · 17 주문하기(RECRUITING) / 18 도착 알리기(ORDERED) / 19 수령 확인 대기(ARRIVED) #}
+{# 15 신청 관리 · 17 주문하기(RECRUITING, 팟 취소 → 21) / 18 도착 알리기(ORDERED) / 19 수령 확인 대기(ARRIVED) #}
 {% from "_macros.html" import row, step %}
 {% set members = pot.accepted|rejectattr("is_host")|list %}
 
@@ -44,10 +44,13 @@
   {% endif %}
 </section>
 
-<form class="px-6 py-3.5" method="post" action="/pots/{{ pot.id }}/order">
-  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-  <button class="cta" type="submit">배달앱에서 주문했어요</button>
-</form>
+<div class="flex flex-col gap-2 px-6 py-3.5">
+  <form method="post" action="/pots/{{ pot.id }}/order">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button class="cta" type="submit">배달앱에서 주문했어요</button>
+  </form>
+  <a class="cta-outline" href="/pots/{{ pot.id }}/cancel">팟 취소</a>
+</div>
 
 {% elif pot.status == "RECRUITING" %}
 {# 15 신청 관리 #}
@@ -100,8 +103,9 @@
   {% endif %}
 </section>
 
-<div class="px-6 py-3.5">
+<div class="flex flex-col gap-2 px-6 py-3.5">
   <span class="cta" aria-disabled="true">목표 금액을 채우면 주문할 수 있어요</span>
+  <a class="cta-outline" href="/pots/{{ pot.id }}/cancel">팟 취소</a>
 </div>
 
 {% elif pot.status == "ORDERED" %}

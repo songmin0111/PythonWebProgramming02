@@ -274,6 +274,8 @@ def pot_requests_page(
 
     if pot.status == PotStatus.SETTLED.value:
         return RedirectResponse(f"/pots/{pot_id}/settled", status_code=303)
+    if pot.status == PotStatus.CANCELED.value:
+        return RedirectResponse(f"/pots/{pot_id}/canceled", status_code=303)
 
     can_order = pot.accepted_total >= pot.goal_amount
 
@@ -504,30 +506,6 @@ def edit_pot(
     pot_service.update_pot(db, pot, user, data)
     return RedirectResponse(f"/pots/{pot.id}", status_code=303)
 
-# ---------- 팟 주문 완료 ----------
-@router.post(
-    "/{pot_id}/order",
-    dependencies=[Depends(verify_csrf)],
-    summary="팟 주문 완료 처리",
-    response_class=HTMLResponse,
-    status_code=303,
-)
-def order_pot_action(
-    pot_id: int,
-    user: User = Depends(require_login),
-    db: Session = Depends(get_db),
-):
-    try:
-        pot_service.order_pot(db, pot_id, user)
-    except pot_service.PotNotFound:
-        raise HTTPException(status_code=404, detail="존재하지 않는 팟이에요")
-    except pot_service.NotPotHost:
-        raise HTTPException(status_code=403, detail="총대만 주문 완료 처리를 할 수 있어요")
-    except pot_service.InvalidPotState as e:
-        raise HTTPException(status_code=400, detail=str(e) or "주문 완료 처리할 수 없는 상태예요")
-
-    return RedirectResponse(f"/pots/{pot_id}/requests", status_code=303)
-    
 # ---------- 주문 완료 ----------
 @router.post(
     "/{pot_id}/order",
@@ -792,7 +770,7 @@ def leave_pot(
     except pot_service.InvalidParticipationState as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-    return RedirectResponse(f"/pots/{pot_id}", status_code=303)
+    return RedirectResponse(f"/pots/{pot_id}/canceled", status_code=303)
     
 # ---------- 참여 신청 제출 ----------
 UPLOAD_DIR = Path("uploads/participations")
@@ -979,6 +957,9 @@ def pot_joined_page(
         raise HTTPException(status_code=404, detail="존재하지 않는 팟이에요")
     except pot_service.ParticipationNotFound:
         raise HTTPException(status_code=404, detail="참여 신청 내역이 없어요")
+    # 취소·환불된 신청은 취소·환불 완료 화면에서 보여 줌
+    if participation.status in (ParticipationStatus.CANCELED.value, ParticipationStatus.REFUNDED.value):
+        return RedirectResponse(f"/pots/{pot_id}/canceled", status_code=303)
 
     return render(
         request,
@@ -1107,6 +1088,140 @@ def confirm_receipt_action(
         raise HTTPException(status_code=400, detail=str(e) or "수령 확인할 수 없는 상태예요")
 
     return RedirectResponse(f"/pots/{pot_id}/confirmed", status_code=303)
+
+
+# ---------- 팟 취소 · 전액 환불 · 취소 완료 화면 ----------
+@router.get("/{pot_id}/cancel", summary="팟 취소 확인 화면 (총대)", response_class=HTMLResponse)
+def cancel_pot_page(
+    pot_id: int,
+    request: Request,
+    user: User = Depends(require_login),
+    db: Session = Depends(get_db),
+):
+    try:
+        pot = pot_service.get_pot_applications_for_host(db, pot_id, user)
+    except pot_service.PotNotFound:
+        raise HTTPException(status_code=404, detail="존재하지 않는 팟이에요")
+    except pot_service.NotPotHost:
+        raise HTTPException(status_code=403, detail="총대만 팟을 취소할 수 있어요")
+    if pot.status != PotStatus.RECRUITING.value:
+        raise HTTPException(status_code=400, detail="주문 전(모집 중)인 팟만 취소할 수 있어요")
+
+    return render(
+        request,
+        "pots/cancel.html",
+        {
+            "user": user,
+            "active_tab": "home",
+            "pot": pot,
+            "refund_total": pot_service.cancel_refund_total(pot),
+        },
+    )
+
+
+@router.post(
+    "/{pot_id}/cancel",
+    dependencies=[Depends(verify_csrf)],
+    summary="팟 취소 (보관 포인트 전액 환불)",
+    response_class=HTMLResponse,
+    status_code=303,
+)
+def cancel_pot_action(
+    pot_id: int,
+    user: User = Depends(require_login),
+    db: Session = Depends(get_db),
+):
+    try:
+        pot_service.cancel_pot(db, pot_id, user)
+    except pot_service.PotNotFound:
+        raise HTTPException(status_code=404, detail="존재하지 않는 팟이에요")
+    except pot_service.NotPotHost:
+        raise HTTPException(status_code=403, detail="총대만 팟을 취소할 수 있어요")
+    except pot_service.InvalidPotState as e:
+        raise HTTPException(status_code=400, detail=str(e) or "취소할 수 없는 상태예요")
+
+    return RedirectResponse(f"/pots/{pot_id}/canceled", status_code=303)
+
+
+@router.post(
+    "/{pot_id}/refund-all",
+    dependencies=[Depends(verify_csrf)],
+    summary="총대 전액 환불 (정산 보류 중)",
+    response_class=HTMLResponse,
+    status_code=303,
+)
+def refund_all_action(
+    pot_id: int,
+    user: User = Depends(require_login),
+    db: Session = Depends(get_db),
+):
+    try:
+        pot_service.refund_all_pot(db, pot_id, user)
+    except pot_service.PotNotFound:
+        raise HTTPException(status_code=404, detail="존재하지 않는 팟이에요")
+    except pot_service.NotPotHost:
+        raise HTTPException(status_code=403, detail="총대만 전액 환불할 수 있어요")
+    except pot_service.InvalidPotState as e:
+        raise HTTPException(status_code=400, detail=str(e) or "전액 환불할 수 없는 상태예요")
+
+    return RedirectResponse(f"/pots/{pot_id}/canceled", status_code=303)
+
+
+def _cancel_reason(pot: Pot) -> str:
+    """취소된 팟의 사유: 주문 뒤 정산 보류에서 취소했으면 전액 환불, 아니면 총대 취소"""
+    return "전액 환불" if pot.ordered_at is not None else "총대가 취소"
+
+
+@router.get("/{pot_id}/canceled", summary="취소·환불 완료 화면", response_class=HTMLResponse)
+def pot_canceled_page(
+    pot_id: int,
+    request: Request,
+    user: User = Depends(require_login),
+    db: Session = Depends(get_db),
+):
+    try:
+        pot, _, _, _ = pot_service.get_pot_detail(db, pot_id, user)
+    except pot_service.PotNotFound:
+        raise HTTPException(status_code=404, detail="존재하지 않는 팟이에요")
+    # 취소·환불된 신청도 찾아야 해서 상태와 상관없이 내 신청을 고름
+    participation = next((p for p in pot.participations if p.user_id == user.id), None)
+
+    if pot.host_id == user.id:
+        # 총대: 팟이 취소됐을 때만. 참여자에게 돌려준 포인트 합계를 보여 줌
+        if pot.status != PotStatus.CANCELED.value:
+            return RedirectResponse(f"/pots/{pot_id}", status_code=303)
+        refund = sum(
+            p.held_amount
+            for p in pot.participations
+            if not p.is_host and p.status == ParticipationStatus.REFUNDED.value
+        )
+        reason = _cancel_reason(pot)
+    else:
+        # 참여자: 내 신청이 취소·환불됐을 때만
+        if participation is None:
+            raise HTTPException(status_code=404, detail="참여 신청 내역이 없어요")
+        if participation.status == ParticipationStatus.CANCELED.value:
+            reason = "신청 취소"
+        elif participation.status == ParticipationStatus.REFUNDED.value:
+            if pot.status == PotStatus.CANCELED.value:
+                reason = _cancel_reason(pot)
+            else:
+                reason = "주문 전에 수락되지 않음"
+        else:
+            return RedirectResponse(f"/pots/{pot_id}/joined", status_code=303)
+        refund = participation.held_amount
+
+    return render(
+        request,
+        "pots/canceled.html",
+        {
+            "user": user,
+            "active_tab": "home",
+            "pot": pot,
+            "refund": refund,
+            "reason": reason,
+        },
+    )
 
 
 # ---------- 팟 상세 조회 (정적 경로 /new 보다 아래에 배치) ----------

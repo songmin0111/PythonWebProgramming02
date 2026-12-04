@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}취소·환불 완료 · 덕팟{% endblock %}
+{% block content %}
+{# 23 취소·환불 완료. refund: 돌려받은 포인트 (총대는 참여자에게 돌려준 합계), reason: 취소 사유 #}
+{# 금액은 모두 양수 값 그대로 표시 (부호는 붙이지 않음) #}
+{% from "_macros.html" import row %}
+{% set is_host = pot.host_id == user.id %}
+{% set reason_text = {
+  "총대가 취소": "총대가 주문 전에 팟을 취소했어요",
+  "전액 환불": "정산 보류 중에 총대가 전액 환불했어요",
+  "신청 취소": "수락 전에 신청을 취소했어요",
+  "마감까지 목표 금액 미달": "마감까지 목표 금액이 모이지 않았어요",
+  "주문 전에 수락되지 않음": "총대가 주문할 때까지 수락되지 않았어요",
+} %}
+
+{% with title="팟 상태", back_url="/pots/" ~ pot.id %}{% include "_page_header.html" %}{% endwith %}
+
+<section class="flex flex-1 flex-col items-center justify-center gap-4 px-6 pt-3 pb-2">
+  <div class="status-icon bg-primary-soft text-primary">✓</div>
+  {% if is_host %}
+  <h1 class="text-center text-large font-bold text-ink">팟을 취소했어요</h1>
+  {% elif reason == "신청 취소" %}
+  <h1 class="text-center text-large font-bold text-ink">신청을 취소했어요</h1>
+  {% else %}
+  <h1 class="text-center text-large font-bold text-ink">{{ pot.title }} 팟이 취소됐어요</h1>
+  {% endif %}
+  <p class="text-center text-body-sm text-ink-sub">{{ pot.title }} · {{ reason_text.get(reason, reason) }}</p>
+
+  <div class="summary-box w-full">
+    {% if is_host %}
+    {{ row("참여자에게 돌려준 포인트", refund|points, "success") }}
+    {{ row("사용 가능", user.balance|points, "primary") }}
+    {% else %}
+    {{ row("맡겼던 포인트", refund|points) }}
+    {{ row("환불", refund|points, "success") }}
+    {{ row("환불 후 사용 가능", user.balance|points, "primary") }}
+    {% endif %}
+  </div>
+  {% if is_host %}
+  <p class="w-full text-small text-ink-mute">총대 몫은 직접 결제라서 돌려받을 포인트가 없어요.</p>
+  {% endif %}
+</section>
+
+<div class="flex flex-col gap-2 px-6 py-3.5">
+  <a class="cta" href="/pots">다른 팟 보기</a>
+  <a class="cta-outline" href="/wallet">거래 원장 보기</a>
+</div>
+{% endblock %}

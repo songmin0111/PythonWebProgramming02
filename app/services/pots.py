@@ -720,40 +720,6 @@ def arrive_pot(db: Session, pot_id: int, user: User) -> Pot:
     db.refresh(pot)
     return pot
 
-def order_pot(db: Session, pot_id: int, user: User) -> Pot:
-    """총대가 목표 금액을 달성한 모집 중(RECRUITING) 팟의 주문을 완료하고 주문 완료(ORDERED)로 전환"""
-    stmt = (
-        select(Pot)
-        .options(
-            joinedload(Pot.host),
-            joinedload(Pot.participations).joinedload(Participation.user),
-        )
-        .where(Pot.id == pot_id)
-    )
-    pot = db.scalars(stmt).unique().first()
-    if pot is None:
-        raise PotNotFound
-
-    if pot.host_id != user.id:
-        raise NotPotHost
-
-    if pot.status != PotStatus.RECRUITING.value:
-        raise InvalidPotState("모집 중 상태인 팟만 주문 완료 처리할 수 있어요")
-
-    if pot.accepted_total < pot.goal_amount:
-        raise InvalidPotState("목표 금액을 달성해야 주문 완료 처리할 수 있어요")
-
-    try:
-        pot.status = PotStatus.ORDERED.value
-        pot.ordered_at = datetime.now(timezone.utc)
-        db.commit()
-    except Exception:
-        db.rollback()
-        raise
-
-    db.refresh(pot)
-    return pot
-
 # ---------- 주문 완료 ----------
 def order_pot(db: Session, pot_id: int, user: User) -> Pot:
     """총대가 배달앱 주문 후 주문 완료(RECRUITING → ORDERED).
@@ -889,6 +855,100 @@ def _settle_pot(db: Session, pot: Pot, members: list[Participation]) -> None:
         )
 
     pot.status = PotStatus.SETTLED.value
+
+
+# ---------- 팟 취소 · 전액 환불 ----------
+def _load_pot_for_host(db: Session, pot_id: int, user: User) -> Pot:
+    stmt = (
+        select(Pot)
+        .options(
+            joinedload(Pot.host),
+            joinedload(Pot.participations).joinedload(Participation.user),
+        )
+        .where(Pot.id == pot_id)
+    )
+    pot = db.scalars(stmt).unique().first()
+    if pot is None:
+        raise PotNotFound
+    if pot.host_id != user.id:
+        raise NotPotHost
+    return pot
+
+
+def _refund_members(db: Session, pot: Pot, statuses: set[str]) -> int:
+    """총대를 뺀 참여자 중 statuses 상태인 신청의 보관 포인트를 전부 환불(REFUND +)하고 REFUNDED로 바꿈.
+    돌려준 합계를 반환. 커밋은 호출한 쪽에서"""
+    total = 0
+    for p in pot.participations:
+        if p.is_host or p.status not in statuses:
+            continue
+        p.status = ParticipationStatus.REFUNDED.value
+        if p.held_amount > 0:
+            p.user.balance += p.held_amount
+            total += p.held_amount
+            db.add(
+                LedgerEntry(
+                    user_id=p.user_id,
+                    type=LedgerType.REFUND.value,
+                    pot_id=pot.id,
+                    amount=p.held_amount,
+                    balance_after=p.user.balance,
+                )
+            )
+    return total
+
+
+def cancel_refund_total(pot: Pot) -> int:
+    """팟을 취소하면 돌려줄 보관 포인트 합계 (확정 + 대기, 총대 몫 제외). 21 팟 취소 확인 화면용"""
+    return sum(p.held_amount for p in pot.accepted + pot.pending if not p.is_host)
+
+
+def cancel_pot(db: Session, pot_id: int, user: User) -> int:
+    """총대가 주문 전(RECRUITING) 팟을 취소(CANCELED). 대기·확정 신청 모두 보관 포인트 전액 환불.
+    돌려준 포인트 합계를 반환"""
+    pot = _load_pot_for_host(db, pot_id, user)
+    if pot.status != PotStatus.RECRUITING.value:
+        raise InvalidPotState("주문 전(모집 중)인 팟만 취소할 수 있어요")
+
+    try:
+        total = _refund_members(
+            db,
+            pot,
+            {ParticipationStatus.PENDING.value, ParticipationStatus.ACCEPTED.value},
+        )
+        for p in pot.participations:
+            if p.is_host:
+                p.status = ParticipationStatus.CANCELED.value
+        pot.status = PotStatus.CANCELED.value
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    return total
+
+
+def refund_all_pot(db: Session, pot_id: int, user: User) -> int:
+    """정산 보류(ON_HOLD) 중인 팟을 총대가 전액 환불하고 취소(CANCELED).
+    수령 확인 여부와 상관없이 확정 참여자 모두 보관 포인트 전액 환불. 돌려준 합계를 반환"""
+    pot = _load_pot_for_host(db, pot_id, user)
+    if pot.status != PotStatus.ON_HOLD.value:
+        raise InvalidPotState("정산 보류 중인 팟만 전액 환불할 수 있어요")
+
+    try:
+        total = _refund_members(
+            db,
+            pot,
+            {ParticipationStatus.ACCEPTED.value, ParticipationStatus.CONFIRMED.value},
+        )
+        for p in pot.participations:
+            if p.is_host:
+                p.status = ParticipationStatus.CANCELED.value
+        pot.status = PotStatus.CANCELED.value
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    return total
 
 
 def get_settle_entry(db: Session, pot_id: int, user: User) -> LedgerEntry | None:
