@@ -1,5 +1,6 @@
 """공동구매 팟 화면·폼 라우터 (/pots)"""
 import shutil
+from datetime import datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
 
@@ -20,19 +21,46 @@ from app.schemas.pots import (
     PotUpdateForm,
 )
 from app.services import pots as pot_service
-from app.templating import render
+from app.templating import KST, render
 
 router = APIRouter(prefix="/pots", tags=["공동구매 팟 (화면)"])
 
 HTML = {"content": {"text/html": {}}}
 CATEGORIES = [c.value for c in PotCategory]
-# 템플릿 변수 약속(description_examples: 카테고리 -> 멤버에게 전할 말 예시 문구)
-DESCRIPTION_EXAMPLES = {
-    "배달": "예: 마라탕 같이 시켜서 배달비 나눠요. 픽업 시간 맞춰주세요!",
-    "식료품": "예: 컬리에서 우유·계란 같이 담아서 무료배송 채워요.",
-    "생필품": "예: 다이소에서 묶음 상품 사서 1개씩 나눠요.",
-    "기타": "예: 함께 구매할 물품과 수령 시간을 적어주세요.",
+# 팟 만들기 칸별 예시 문구 (카테고리 -> 칸 이름 -> 예시). 카테고리를 바꾸면 app.js가 placeholder를 교체
+FIELD_EXAMPLES = {
+    "배달": {
+        "title": "예: 마라탕 같이 시켜요",
+        "site_name": "예: 배달의민족 · 라화쿵부",
+        "description": "예: 마라탕 같이 시켜서 배달비 나눠요. 픽업 시간 맞춰주세요!",
+        "pickup_place": "예: 가온1관 1층 로비",
+        "item_name": "예: 마라탕 2단계",
+    },
+    "식료품": {
+        "title": "예: 생수 2L 24병 나눠 사요",
+        "site_name": "예: 쿠팡",
+        # 물건을 나눠 사는 경우: 총대가 나눔 단위와 1인 몫 금액을 적고, 참여자는 그 몫을 신청
+        "description": "예: 24병 12,000원 → 6병씩 3,000원으로 나눠요.",
+        "pickup_place": "예: 가온2관 택배 보관함 앞",
+        "item_name": "예: 생수 2L 6병",
+    },
+    "생필품": {
+        "title": "예: 다이소 휴지 나눠 사요",
+        "site_name": "예: 다이소몰",
+        "description": "예: 다이소에서 묶음 상품 사서 1개씩 나눠요.",
+        "pickup_place": "예: 국제기숙사 1층 라운지",
+        "item_name": "예: 3겹 휴지 30롤",
+    },
+    "기타": {
+        "title": "예: 같이 살 물건을 적어주세요",
+        "site_name": "예: 쿠팡",
+        "description": "예: 함께 구매할 물품과 수령 시간을 적어주세요.",
+        "pickup_place": "예: 가온1관 1층 로비",
+        "item_name": "예: 상품 이름",
+    },
 }
+# 템플릿 변수 약속(description_examples: 카테고리 -> 멤버에게 전할 말 예시 문구)
+DESCRIPTION_EXAMPLES = {c: ex["description"] for c, ex in FIELD_EXAMPLES.items()}
 
 DEFAULT_REJECT_REASONS = [
     "메뉴 품절",
@@ -101,13 +129,17 @@ def _form_page(
             "categories": CATEGORIES,
             "amount_locked": amount_locked,
             "description_examples": DESCRIPTION_EXAMPLES,
+            "field_examples": FIELD_EXAMPLES,
         },
         status_code=status,
     )
 
 @router.get("/new", summary="팟 만들기 화면", response_class=HTMLResponse)
 def new_pot_page(request: Request, user: User = Depends(require_login)):
-    return _form_page(request, user)
+    # 모집 마감 기본값: 지금(KST)부터 2시간 뒤 정각. 빈 칸의 "연도-월-일 --:--" 대신 실제 시각을 보여 줌
+    now_kst = datetime.now(KST)
+    default_deadline = (now_kst + timedelta(hours=2)).replace(minute=0, second=0, microsecond=0)
+    return _form_page(request, user, values={"deadline": f"{default_deadline:%Y-%m-%dT%H:%M}"})
 
 
 @router.post(

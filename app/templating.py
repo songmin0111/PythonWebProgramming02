@@ -1,4 +1,6 @@
+import hashlib
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from fastapi import Request
 from fastapi.templating import Jinja2Templates
@@ -23,7 +25,7 @@ def points(value: int) -> str:
 
 
 def deadline_text(deadline: datetime) -> str:
-    """마감 시각 → 마감 32분 전 / 오늘 마감 / 내일 마감 / 12/9 마감 (시간대 없는 값은 UTC로 간주)"""
+    """마감 시각 → 마감 32분 전 / 마감 6시간 전 / 내일 마감 / 12/9 마감 (시간대 없는 값은 UTC로 간주)"""
     if deadline.tzinfo is None:
         deadline = deadline.replace(tzinfo=timezone.utc)
     now = datetime.now(timezone.utc)
@@ -32,9 +34,10 @@ def deadline_text(deadline: datetime) -> str:
         return "마감됨"
     if remain < timedelta(hours=1):
         return f"마감 {max(1, int(remain.total_seconds() // 60))}분 전"
+    if remain < timedelta(hours=24):
+        return f"마감 {int(remain.total_seconds() // 3600)}시간 전"
+    # 24시간 이상 남은 경우: 날짜(KST) 기준
     days = (deadline.astimezone(KST).date() - now.astimezone(KST).date()).days
-    if days == 0:
-        return "오늘 마감"
     if days == 1:
         return "내일 마감"
     local = deadline.astimezone(KST)
@@ -69,6 +72,19 @@ def datetime_local(value: datetime | None) -> str:
         return ""
     return f"{_to_kst(value):%Y-%m-%dT%H:%M}"
 
+
+def _asset_version() -> str:
+    """정적 파일(app.js, app.css) 내용 해시. 주소 뒤 ?v=로 붙여서 파일이 바뀌면 브라우저가 새로 받게 함"""
+    digest = hashlib.md5()
+    static_dir = Path(__file__).resolve().parent / "static"
+    for name in ("app.js", "dist/app.css"):
+        path = static_dir / name
+        if path.exists():
+            digest.update(path.read_bytes())
+    return digest.hexdigest()[:8]
+
+
+templates.env.globals["asset_version"] = _asset_version()
 
 templates.env.filters.update(
     won=won, points=points, deadline_text=deadline_text, deadline_clock=deadline_clock, hhmm=hhmm,
