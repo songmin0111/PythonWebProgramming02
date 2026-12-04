@@ -102,3 +102,50 @@ document.querySelectorAll("form[data-join-form]").forEach((form) => {
   form.addEventListener("input", update);
   update();
 });
+
+// 30 포인트 충전: 고른 금액을 결제 버튼 글자에 반영
+document.querySelectorAll("[data-charge-form]").forEach((form) => {
+  const label = form.querySelector("[data-charge-label]");
+  if (!label) return;
+  form.addEventListener("change", (event) => {
+    if (event.target.name !== "amount") return;
+    label.textContent = `${Number(event.target.value).toLocaleString("ko-KR")}P 결제하기`;
+  });
+});
+
+// 31 토스 결제창: 결제위젯(결제 수단 + 약관)을 그리고, 버튼을 누르면 토스 결제 요청
+// 결제가 끝나면 토스가 success_url(paymentKey, orderId, amount) 또는 fail_url(code, message)로 보냄
+document.querySelectorAll("[data-toss-widget]").forEach(async (box) => {
+  const payButton = document.querySelector("[data-toss-pay]");
+  const errorText = box.querySelector("[data-toss-error]");
+  const showError = (message) => {
+    errorText.textContent = message;
+    errorText.classList.remove("hidden");
+  };
+  const { clientKey, amount, orderId, orderName, successUrl, failUrl } = box.dataset;
+  if (typeof window.TossPayments !== "function" || !clientKey) {
+    showError("결제창을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.");
+    return;
+  }
+  try {
+    const tossPayments = window.TossPayments(clientKey);
+    const widgets = tossPayments.widgets({ customerKey: window.TossPayments.ANONYMOUS });
+    await widgets.setAmount({ currency: "KRW", value: Number(amount) });
+    await Promise.all([
+      widgets.renderPaymentMethods({ selector: "#payment-method", variantKey: "DEFAULT" }),
+      widgets.renderAgreement({ selector: "#agreement", variantKey: "AGREEMENT" }),
+    ]);
+    payButton.disabled = false;
+    payButton.removeAttribute("aria-disabled");
+    payButton.addEventListener("click", async () => {
+      try {
+        await widgets.requestPayment({ orderId, orderName, successUrl, failUrl });
+      } catch (error) {
+        // 사용자가 결제창을 닫은 경우 등: 화면에 이유만 보여주고 다시 시도 가능
+        showError(error?.message ?? "결제를 요청하지 못했어요");
+      }
+    });
+  } catch (error) {
+    showError(error?.message ?? "결제창을 불러오지 못했어요");
+  }
+});
