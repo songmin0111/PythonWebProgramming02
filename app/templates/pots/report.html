@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}문제 신고 · 덕팟{% endblock %}
+{% block content %}
+{# 26 문제 신고 (참여자). 변수: pot, reasons, values(reason, detail), errors #}
+{% set members = pot.accepted|rejectattr("is_host")|list %}
+
+{% with title="문제 신고", back_url="/pots/" ~ pot.id ~ "/progress" %}{% include "_page_header.html" %}{% endwith %}
+
+<form class="flex flex-1 flex-col" method="post" action="/pots/{{ pot.id }}/report">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <section class="flex flex-1 flex-col gap-4 px-6 pt-3 pb-2">
+    <h1 class="text-large font-bold text-ink">어떤 문제가 있나요?</h1>
+    <p class="text-caption text-ink-sub">{{ pot.title }} · 총대 {{ pot.host.nickname }}</p>
+
+    <fieldset class="flex flex-wrap gap-2 border-0 p-0">
+      <legend class="sr-only">신고 사유</legend>
+      {% for r in reasons %}
+      <label class="chip">
+        <input class="sr-only" type="radio" name="reason" value="{{ r }}" {{ "checked" if values.get("reason") == r }}>
+        <span>{{ r }}</span>
+      </label>
+      {% endfor %}
+    </fieldset>
+    {% if errors.get("reason") %}<p class="error-text">{{ errors["reason"] }}</p>{% endif %}
+
+    <div class="flex flex-col gap-1.5">
+      <label class="form-label" for="detail">자세한 내용</label>
+      <textarea class="input-compact h-auto resize-none py-3 {{ 'invalid' if errors.get('detail') }}" id="detail"
+        name="detail" rows="5" maxlength="300" placeholder="예: 사리가 1개 빠졌어요">{{ values.get("detail", "") }}</textarea>
+      {% if errors.get("detail") %}<p class="error-text">{{ errors["detail"] }}</p>{% endif %}
+    </div>
+
+    <div class="flex flex-col gap-0.5 rounded-card bg-accent-soft p-4">
+      <p class="text-body font-bold text-ink">신고하면 {{ (members|sum(attribute="held_amount"))|points }} 정산이 보류돼요</p>
+      <p class="text-caption text-ink-sub">총대와 댓글로 해결하거나 전액 환불받을 수 있어요</p>
+    </div>
+  </section>
+
+  <div class="px-6 py-3.5">
+    <button class="cta" type="submit">신고하고 정산 보류</button>
+  </div>
+</form>
+{% endblock %}
