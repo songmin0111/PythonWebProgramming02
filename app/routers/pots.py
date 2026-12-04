@@ -908,7 +908,7 @@ def pot_joined_page(
         },
     )
 
-# ---------- 수령 확인 · 정산 결과 화면 (화면 표시용 GET만, 처리 POST는 별도 이슈) ----------
+# ---------- 수령 확인 · 정산 결과 화면 및 수령 확인 처리 ----------
 CONFIRMED_STATUSES = {ParticipationStatus.CONFIRMED.value, ParticipationStatus.SETTLED.value}
 JOINED_STATUSES = {ParticipationStatus.ACCEPTED.value} | CONFIRMED_STATUSES
 
@@ -997,6 +997,30 @@ def pot_settled_page(
             "balance_before": max(0, user.balance - received),
         },
     )
+
+
+@router.post(
+    "/{pot_id}/confirm",
+    dependencies=[Depends(verify_csrf)],
+    summary="수령 확인 (전원 확인 시 자동 정산)",
+    response_class=HTMLResponse,
+    status_code=303,
+)
+def confirm_receipt_action(
+    pot_id: int,
+    user: User = Depends(require_login),
+    db: Session = Depends(get_db),
+):
+    try:
+        pot_service.confirm_receipt(db, pot_id, user)
+    except pot_service.PotNotFound:
+        raise HTTPException(status_code=404, detail="존재하지 않는 팟이에요")
+    except pot_service.ParticipationNotFound:
+        raise HTTPException(status_code=404, detail="확정된 참여 신청이 없어요")
+    except (pot_service.InvalidPotState, pot_service.InvalidParticipationState) as e:
+        raise HTTPException(status_code=400, detail=str(e) or "수령 확인할 수 없는 상태예요")
+
+    return RedirectResponse(f"/pots/{pot_id}/confirmed", status_code=303)
 
 
 # ---------- 팟 상세 조회 (정적 경로 /new 보다 아래에 배치) ----------
