@@ -528,6 +528,30 @@ def order_pot_action(
 
     return RedirectResponse(f"/pots/{pot_id}/requests", status_code=303)
     
+# ---------- 주문 완료 ----------
+@router.post(
+    "/{pot_id}/order",
+    dependencies=[Depends(verify_csrf)],
+    summary="주문 완료 (남은 대기 신청은 환불)",
+    response_class=HTMLResponse,
+    status_code=303,
+)
+def order_pot_action(
+    pot_id: int,
+    user: User = Depends(require_login),
+    db: Session = Depends(get_db),
+):
+    try:
+        pot_service.order_pot(db, pot_id, user)
+    except pot_service.PotNotFound:
+        raise HTTPException(status_code=404, detail="존재하지 않는 팟이에요")
+    except pot_service.NotPotHost:
+        raise HTTPException(status_code=403, detail="총대만 주문 완료할 수 있어요")
+    except pot_service.InvalidPotState as e:
+        raise HTTPException(status_code=400, detail=str(e) or "주문 완료할 수 없는 상태예요")
+
+    return RedirectResponse(f"/pots/{pot_id}/requests", status_code=303)
+
 # ---------- 팟 도착 알리기 ----------
 @router.post(
     "/{pot_id}/arrive",
