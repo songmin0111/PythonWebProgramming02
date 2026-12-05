@@ -88,6 +88,16 @@ def link_text(url: str | None) -> str:
     return text.rstrip("/")
 
 
+def safe_link(url: str | None) -> str | None:
+    """링크로 걸어도 되는 주소만 돌려줌: http:// · https://로 시작할 때만 (javascript: 등은 None)"""
+    if not url:
+        return None
+    url = url.strip()
+    if url.lower().startswith(("http://", "https://")):
+        return url
+    return None
+
+
 def _asset_version() -> str:
     """정적 파일(app.js, app.css) 내용 해시. 주소 뒤 ?v=로 붙여서 파일이 바뀌면 브라우저가 새로 받게 함"""
     digest = hashlib.md5()
@@ -104,6 +114,7 @@ templates.env.globals["asset_version"] = _asset_version()
 templates.env.filters.update(
     won=won, points=points, deadline_text=deadline_text, deadline_clock=deadline_clock, hhmm=hhmm,
     datetime_local=datetime_local, month_day=month_day, link_text=link_text,
+    safe_link=safe_link,
 )
 
 
