@@ -6,6 +6,8 @@ from datetime import datetime, timedelta, timezone
 import httpx
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm.attributes import set_committed_value
+from sqlalchemy.orm.util import identity_key
 
 from app.core.config import get_settings
 from app.models import (
@@ -56,6 +58,57 @@ class TossConfirmError(Exception):
         self.code = code
         self.message = message
         super().__init__(message)
+
+
+class InsufficientPointsError(Exception):
+    """보유 포인트 부족 (shortage 포함)"""
+
+    def __init__(self, shortage: int):
+        self.shortage = shortage
+        super().__init__(f"보유 포인트가 {shortage}P 부족해요")
+
+
+# ---------- 잔액 변경 (모든 포인트 이동은 여기로) ----------
+def sync_loaded(db: Session, model, pk: int, **values) -> None:
+    """조건부 UPDATE로 DB 값을 바꾼 뒤, 세션에 이미 읽어 둔 객체가 있으면 같은 값으로 맞춰 둠"""
+    obj = db.identity_map.get(identity_key(model, pk))
+    if obj is not None:
+        for key, value in values.items():
+            set_committed_value(obj, key, value)
+
+
+def change_balance(
+    db: Session,
+    user_id: int,
+    amount: int,
+    ledger_type: str,
+    pot_id: int | None = None,
+    created_at: datetime | None = None,
+) -> int:
+    """잔액을 DB에서 바로 계산해 바꾸고(balance = balance ± amount) 원장에 기록. 커밋은 호출한 쪽에서.
+    파이썬에서 읽어 둔 잔액으로 덮어쓰지 않으므로 동시 요청이 와도 차감이 사라지지 않음.
+    차감(amount < 0)은 잔액이 충분할 때만 바뀌고, 모자라면 아무것도 바꾸지 않고 InsufficientPointsError.
+    원장의 balance_after는 UPDATE 직후 DB가 돌려준 실제 잔액. 바뀐 잔액을 반환"""
+    stmt = update(User).where(User.id == user_id)
+    if amount < 0:
+        stmt = stmt.where(User.balance >= -amount)
+    new_balance = db.execute(
+        stmt.values(balance=User.balance + amount)
+        .returning(User.balance)
+        .execution_options(synchronize_session=False)
+    ).scalar_one_or_none()
+    if new_balance is None:
+        current = db.scalar(select(User.balance).where(User.id == user_id)) or 0
+        raise InsufficientPointsError(shortage=max(1, -amount - current))
+
+    sync_loaded(db, User, user_id, balance=new_balance)
+    entry = LedgerEntry(
+        user_id=user_id, type=ledger_type, pot_id=pot_id, amount=amount, balance_after=new_balance
+    )
+    if created_at is not None:
+        entry.created_at = created_at
+    db.add(entry)
+    return new_balance
 
 
 # ---------- 지갑 · 거래 원장 ----------
@@ -171,16 +224,7 @@ def confirm_charge(
         result = confirm(payment_key, order_id, amount)
         if result.get("status") != "DONE":
             raise TossConfirmError(result.get("status", "UNKNOWN"), "결제가 승인되지 않았어요")
-        user.balance += amount
-        db.add(
-            LedgerEntry(
-                user_id=user.id,
-                type=LedgerType.CHARGE.value,
-                amount=amount,  # 충전은 +
-                balance_after=user.balance,
-                created_at=now,
-            )
-        )
+        change_balance(db, user.id, amount, LedgerType.CHARGE.value, created_at=now)  # 충전은 +
         db.commit()
     except TossConfirmError as e:
         db.rollback()
