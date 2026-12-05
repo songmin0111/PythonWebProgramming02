@@ -1389,3 +1389,38 @@ def test_edit_service_blocks_non_recruiting(client, db):
     )
     with pytest.raises(pot_service.InvalidPotState):
         pot_service.update_pot(db, pot, host, form)
+
+
+def test_join_edit_shows_shortage_when_points_short(client, db):
+    # 신청 수정으로 더 맡길 포인트(5,000P)가 잔액(1,000P)보다 많으면 400 + 잔액 부족 안내 (부족 4,000P)
+    signup(client, school_email="host1234@duksung.ac.kr", nickname="총대덕새")
+    login(client, email="host1234@duksung.ac.kr")
+    post_form(client, "/pots", _valid_pot_form(), token_from="/pots/new")
+    pot = db.scalar(select(Pot))
+
+    signup(client, school_email="member12@duksung.ac.kr", nickname="참여덕새")
+    login(client, email="member12@duksung.ac.kr")
+    member = db.scalar(select(User).where(User.school_email == "member12@duksung.ac.kr"))
+    member.balance = 1000
+    part = Participation(
+        pot_id=pot.id, user_id=member.id, item_total=10000, held_amount=13000,
+        status=ParticipationStatus.PENDING.value,
+    )
+    db.add(part)
+    db.flush()
+    db.add(OrderItem(participation_id=part.id, name="기존 메뉴", qty=1, price=10000))
+    db.commit()
+
+    res = post_form(
+        client,
+        f"/pots/{pot.id}/join/edit",
+        {"item_name": ["큰 메뉴"], "item_qty": ["1"], "item_price": ["15000"], "request_note": "", "link": ""},
+        token_from=f"/pots/{pot.id}/join/edit",
+    )
+    assert res.status_code == 400
+    assert "잔액이 부족해요" in res.text
+    assert "사용 가능 1,000P · 보관에 5,000P가 필요해요" in res.text
+
+    db.expire_all()
+    assert db.get(Participation, part.id).held_amount == 13000
+    assert db.get(User, member.id).balance == 1000

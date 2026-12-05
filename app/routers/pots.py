@@ -71,8 +71,40 @@ DEFAULT_REJECT_REASONS = [
     "기타",
 ]
 
+
 def _msg(err: dict) -> str:
     return err["msg"].removeprefix("Value error, ")
+
+
+def _parse_items(
+    item_name: list[str],
+    item_qty: list[str],
+    item_price: list[str],
+    default_qty: str = "1",
+) -> tuple[list[dict], list[OrderItemInput], dict[str, str]]:
+    """반복 입력된 주문 항목 폼(상품명·수량·단가 목록)을 줄 단위로 검증.
+    (화면에 다시 채울 입력값, 검증된 항목, 오류)를 돌려줌. 세 칸이 모두 빈 줄은 건너뜀"""
+    raw_items: list[dict] = []
+    parsed_items: list[OrderItemInput] = []
+    errors: dict[str, str] = {}
+
+    row_count = max(len(item_name), len(item_qty), len(item_price))
+    for i in range(row_count):
+        n = item_name[i] if i < len(item_name) else ""
+        q_str = item_qty[i] if i < len(item_qty) else default_qty
+        p_str = item_price[i] if i < len(item_price) else ""
+
+        if not n.strip() and not q_str.strip() and not p_str.strip():
+            continue
+
+        raw_items.append({"name": n, "qty": q_str, "price": p_str})
+        try:
+            parsed_items.append(OrderItemInput(name=n, qty=int(q_str), price=int(p_str)))
+        except ValidationError as e:
+            errors["items"] = _msg(e.errors()[0])
+        except ValueError:
+            errors["items"] = "주문 항목의 수량과 단가는 숫자로 입력해 주세요"
+    return raw_items, parsed_items, errors
 
 
 # ---------- 팟 목록 · 검색 ----------
@@ -136,6 +168,7 @@ def _form_page(
         status_code=status,
     )
 
+
 @router.get("/new", summary="팟 만들기 화면", response_class=HTMLResponse)
 def new_pot_page(request: Request, user: User = Depends(require_login)):
     # 모집 마감 기본값: 지금(KST)부터 2시간 뒤 정각. 빈 칸의 "연도-월-일 --:--" 대신 실제 시각을 보여 줌
@@ -174,28 +207,8 @@ def create_pot(
     user: User = Depends(require_login),
     db: Session = Depends(get_db),
 ):
-    
     # 반복 입력된 총대 주문 항목 파싱
-    raw_items: list[dict] = []
-    parsed_items: list[OrderItemInput] = []
-    errors: dict[str, str] = {}
-
-    row_count = max(len(item_name), len(item_qty), len(item_price))
-    for i in range(row_count):
-        n = item_name[i] if i < len(item_name) else ""
-        q_str = item_qty[i] if i < len(item_qty) else ""
-        p_str = item_price[i] if i < len(item_price) else ""
-
-        if not n.strip() and not q_str.strip() and not p_str.strip():
-            continue
-
-        raw_items.append({"name": n, "qty": q_str, "price": p_str})
-        try:
-            parsed_items.append(OrderItemInput(name=n, qty=int(q_str), price=int(p_str)))
-        except ValidationError as e:
-            errors["items"] = _msg(e.errors()[0])
-        except ValueError:
-            errors["items"] = "주문 항목의 수량과 단가는 숫자로 입력해 주세요"
+    raw_items, parsed_items, errors = _parse_items(item_name, item_qty, item_price, default_qty="")
 
     # raw_items를 values["items"] 안으로 포함
     values = {
@@ -258,6 +271,7 @@ def create_pot(
 
     pot = pot_service.create_pot(db, user, data)
     return RedirectResponse(f"/pots/{pot.id}", status_code=303)
+
 
 # 총대 입장 신청 관리 · 수락 · 거절 라우터
 @router.get("/{pot_id}/requests", summary="총대 신청 관리 화면", response_class=HTMLResponse)
@@ -393,6 +407,7 @@ def reject_pot_request(
 
     return RedirectResponse(f"/pots/{pot_id}/requests", status_code=303)
 
+
 # ---------- 팟 정보 수정 ----------
 @router.get("/{pot_id}/edit", summary="팟 수정 화면", response_class=HTMLResponse)
 def edit_pot_page(
@@ -517,6 +532,7 @@ def edit_pot(
         raise HTTPException(status_code=400, detail=str(e))
     return RedirectResponse(f"/pots/{pot.id}", status_code=303)
 
+
 # ---------- 주문 완료 ----------
 @router.post(
     "/{pot_id}/order",
@@ -541,6 +557,7 @@ def order_pot_action(
 
     return RedirectResponse(f"/pots/{pot_id}/requests", status_code=303)
 
+
 # ---------- 팟 도착 알리기 ----------
 @router.post(
     "/{pot_id}/arrive",
@@ -564,6 +581,7 @@ def arrive_pot_action(
         raise HTTPException(status_code=400, detail=str(e) or "주문 완료 상태인 팟만 도착 알림을 보낼 수 있어요")
 
     return RedirectResponse(f"/pots/{pot_id}/requests", status_code=303)
+
 
 # ---------- 참여자 신청 수정 · 취소 ----------
 def _get_my_pending_participation(
@@ -664,26 +682,7 @@ def edit_join(
     except pot_service.InvalidParticipationState as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-    raw_items: list[dict] = []
-    parsed_items: list[OrderItemInput] = []
-    errors: dict[str, str] = {}
-
-    row_count = max(len(item_name), len(item_qty), len(item_price))
-    for i in range(row_count):
-        n = item_name[i] if i < len(item_name) else ""
-        q_str = item_qty[i] if i < len(item_qty) else "1"
-        p_str = item_price[i] if i < len(item_price) else ""
-
-        if not n.strip() and not q_str.strip() and not p_str.strip():
-            continue
-
-        raw_items.append({"name": n, "qty": q_str, "price": p_str})
-        try:
-            parsed_items.append(OrderItemInput(name=n, qty=int(q_str), price=int(p_str)))
-        except ValidationError as e:
-            errors["items"] = _msg(e.errors()[0])
-        except ValueError:
-            errors["items"] = "주문 항목의 수량과 단가는 숫자로 입력해 주세요"
+    raw_items, parsed_items, errors = _parse_items(item_name, item_qty, item_price)
 
     values = {
         "items": raw_items,
@@ -713,21 +712,16 @@ def edit_join(
         pot_service.update_participation(db, pot_id, participation.id, user, data)
     except pot_service.InvalidParticipationState as e:
         raise HTTPException(status_code=400, detail=str(e) or "수락 대기 중인 신청만 수정할 수 있어요")
-    except ValueError as e:
-        new_item_total = sum(item.qty * item.price for item in data.items)
-        extra_held = max(0, participation.held_amount - participation.item_total)
-        new_held_amount = new_item_total + extra_held
-        needed_extra = max(0, new_held_amount - participation.held_amount)
-        shortage = max(0, needed_extra - user.balance)
+    except pot_service.InsufficientPointsError as e:
         return _render_join_edit_page(
             request,
             user,
             pot,
             participation,
             status=400,
-            errors={"balance": str(e)},
+            errors={"balance": "보유 포인트가 부족해요"},
             values=values,
-            shortage=shortage,
+            shortage=e.shortage,
         )
 
     return RedirectResponse(f"/pots/{pot_id}/joined", status_code=303)
@@ -784,7 +778,7 @@ def leave_pot(
         raise HTTPException(status_code=400, detail=str(e))
 
     return RedirectResponse(f"/pots/{pot_id}/canceled", status_code=303)
-    
+
 # ---------- 참여 신청 제출 ----------
 PHOTO_EXTS = {".jpg", ".jpeg", ".png", ".gif", ".webp"}
 PHOTO_MAX_BYTES = 5 * 1024 * 1024  # 5MB
@@ -912,26 +906,7 @@ def join_pot(
     except pot_service.PotNotFound:
         raise HTTPException(status_code=404, detail="존재하지 않는 팟이에요")
 
-    raw_items: list[dict] = []
-    parsed_items: list[OrderItemInput] = []
-    errors: dict[str, str] = {}
-
-    row_count = max(len(item_name), len(item_qty), len(item_price))
-    for i in range(row_count):
-        n = item_name[i] if i < len(item_name) else ""
-        q_str = item_qty[i] if i < len(item_qty) else "1"
-        p_str = item_price[i] if i < len(item_price) else ""
-
-        if not n.strip() and not q_str.strip() and not p_str.strip():
-            continue
-
-        raw_items.append({"name": n, "qty": q_str, "price": p_str})
-        try:
-            parsed_items.append(OrderItemInput(name=n, qty=int(q_str), price=int(p_str)))
-        except ValidationError as e:
-            errors["items"] = _msg(e.errors()[0])
-        except ValueError:
-            errors["items"] = "주문 항목의 수량과 단가는 숫자로 입력해 주세요"
+    raw_items, parsed_items, errors = _parse_items(item_name, item_qty, item_price)
 
     values = {
         "items": raw_items,
@@ -983,6 +958,7 @@ def join_pot(
         )
 
     return RedirectResponse(f"/pots/{pot_id}/joined", status_code=303)
+
 
 @router.get(
     "/{pot_id}/joined",
@@ -1140,6 +1116,7 @@ def confirm_receipt_action(
 
     return RedirectResponse(f"/pots/{pot_id}/confirmed", status_code=303)
 
+
 # ---------- 팟 댓글 작성 ----------
 @router.post(
     "/{pot_id}/comments",
@@ -1162,6 +1139,7 @@ def create_pot_comment_action(
         raise HTTPException(status_code=400, detail=str(e) or "댓글을 작성할 수 없어요")
 
     return RedirectResponse(f"/pots/{pot_id}", status_code=303)
+
 
 # ---------- 문제 신고 · 신고 해결 ----------
 def _report_page(request: Request, user: User, pot: Pot, values: dict, errors: dict, status_code: int = 200):
