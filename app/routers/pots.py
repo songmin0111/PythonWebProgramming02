@@ -408,6 +408,8 @@ def edit_pot_page(
 
     if not is_host:
         raise HTTPException(status_code=403, detail="총대만 팟을 수정할 수 있어요")
+    if pot.status != PotStatus.RECRUITING.value:
+        raise HTTPException(status_code=400, detail=pot_service.EDIT_ONLY_RECRUITING)
 
     amount_locked = pot_service.has_other_applicants(pot)
     return _form_page(request, user, pot=pot, amount_locked=amount_locked)
@@ -442,6 +444,8 @@ def edit_pot(
 
     if not is_host:
         raise HTTPException(status_code=403, detail="총대만 팟을 수정할 수 있어요")
+    if pot.status != PotStatus.RECRUITING.value:
+        raise HTTPException(status_code=400, detail=pot_service.EDIT_ONLY_RECRUITING)
 
     amount_locked = pot_service.has_other_applicants(pot)
     errors: dict[str, str] = {}
@@ -507,7 +511,10 @@ def edit_pot(
             errors[str(err["loc"][0]) if err["loc"] else "free_delivery_min"] = _msg(err)
         return _form_page(request, user, 400, errors, values, pot=pot, amount_locked=amount_locked)
 
-    pot_service.update_pot(db, pot, user, data)
+    try:
+        pot_service.update_pot(db, pot, user, data)
+    except pot_service.InvalidPotState as e:
+        raise HTTPException(status_code=400, detail=str(e))
     return RedirectResponse(f"/pots/{pot.id}", status_code=303)
 
 # ---------- 주문 완료 ----------

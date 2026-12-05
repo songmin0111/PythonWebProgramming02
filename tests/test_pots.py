@@ -1333,3 +1333,59 @@ def test_migrate_legacy_recruited_at_not_null_allows_pot_creation(client, db):
     assert pots[0].title == "기존 팟"
     assert pots[1].title == "새 팟"
     assert pots[1].recruited_at is None
+
+
+# ---------- 모집 중이 아닌 팟 수정 차단 (#65) ----------
+@pytest.mark.parametrize(
+    "status",
+    [
+        PotStatus.ORDERED.value,
+        PotStatus.ARRIVED.value,
+        PotStatus.ON_HOLD.value,
+        PotStatus.SETTLED.value,
+        PotStatus.CANCELED.value,
+    ],
+)
+def test_edit_blocked_unless_recruiting(client, db, status):
+    signup(client, school_email="host1234@duksung.ac.kr", nickname="총대덕새")
+    login(client, email="host1234@duksung.ac.kr")
+    post_form(client, "/pots", _valid_pot_form(title="원래 제목"), token_from="/pots/new")
+    pot = db.scalar(select(Pot))
+    pot.status = status
+    db.commit()
+
+    assert client.get(f"/pots/{pot.id}/edit").status_code == 400
+    assert "팟 정보 수정" not in client.get(f"/pots/{pot.id}").text  # 상세의 수정 버튼도 숨김
+
+    res = post_form(
+        client,
+        f"/pots/{pot.id}/edit",
+        _valid_pot_form(title="바꾼 제목", delivery_fee="99000", goal_amount="1000"),
+        token_from="/pots/new",
+    )
+    assert res.status_code == 400
+
+    db.expire_all()
+    pot = db.get(Pot, pot.id)
+    assert (pot.title, pot.delivery_fee, pot.goal_amount, pot.status) == ("원래 제목", 3000, 20000, status)
+
+
+def test_edit_service_blocks_non_recruiting(client, db):
+    from app.schemas.pots import PotUpdateForm
+    from app.services import pots as pot_service
+
+    signup(client, school_email="host1234@duksung.ac.kr", nickname="총대덕새")
+    login(client, email="host1234@duksung.ac.kr")
+    post_form(client, "/pots", _valid_pot_form(), token_from="/pots/new")
+    pot = db.scalar(select(Pot))
+    host = db.get(User, pot.host_id)
+    pot.status = PotStatus.SETTLED.value
+    db.commit()
+    base = _valid_pot_form()
+    form = PotUpdateForm(
+        title="바꾼 제목", description=base["description"], category=base["category"],
+        site_name=base["site_name"], goal_amount=1000, delivery_fee=0, free_delivery_min=None,
+        pickup_place=base["pickup_place"], deadline=base["deadline"],
+    )
+    with pytest.raises(pot_service.InvalidPotState):
+        pot_service.update_pot(db, pot, host, form)

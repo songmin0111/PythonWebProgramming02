@@ -397,10 +397,15 @@ def has_other_applicants(pot: Pot) -> bool:
     return any(p.user_id != pot.host_id and p.status in active for p in pot.participations)
 
 
+EDIT_ONLY_RECRUITING = "모집 중인 팟만 수정할 수 있어요"
+
+
 def update_pot(db: Session, pot: Pot, user: User, data: PotUpdateForm) -> Pot:
-    """총대 본인의 팟 정보 수정 (참여 신청이 존재하면 금액 관련 필드는 수정 제한)"""
+    """총대 본인의 팟 정보 수정 (모집 중일 때만, 참여 신청이 존재하면 금액 관련 필드는 수정 제한)"""
     if pot.host_id != user.id:
         raise NotPotHost
+    if pot.status != PotStatus.RECRUITING.value:
+        raise InvalidPotState(EDIT_ONLY_RECRUITING)
 
     pot.title = data.title
     pot.description = data.description
