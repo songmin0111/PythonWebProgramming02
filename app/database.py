@@ -32,3 +32,68 @@ def get_db():
         yield db
     finally:
         db.close()
+
+
+def migrate_sqlite_schema() -> None:
+    """기존 SQLite DB에 남아 있는 옛 스키마 제약(pots.recruited_at NOT NULL)을 보정"""
+    if not _settings.database_url.startswith("sqlite"):
+        return
+
+    raw_conn = engine.raw_connection()
+    try:
+        cursor = raw_conn.cursor()
+        cols = cursor.execute("PRAGMA table_info(pots)").fetchall()
+        recruited_col = next((c for c in cols if c[1] == "recruited_at"), None)
+        if recruited_col is None or recruited_col[3] == 0:
+            return
+
+        index_sqls = [
+            row[0]
+            for row in cursor.execute(
+                "SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name='pots' AND sql IS NOT NULL"
+            ).fetchall()
+        ]
+        col_names = ", ".join(c[1] for c in cols)
+
+        raw_conn.commit()
+        cursor.execute("PRAGMA foreign_keys=OFF")
+        cursor.execute("BEGIN")
+        cursor.execute(
+            """
+            CREATE TABLE pots__new (
+                id INTEGER NOT NULL,
+                host_id INTEGER NOT NULL,
+                title VARCHAR(100) NOT NULL,
+                description VARCHAR(200) NOT NULL,
+                category VARCHAR(20) NOT NULL,
+                site_name VARCHAR(50) NOT NULL,
+                goal_amount INTEGER NOT NULL,
+                delivery_fee INTEGER NOT NULL,
+                free_delivery_min INTEGER,
+                pickup_place VARCHAR(100) NOT NULL,
+                deadline DATETIME NOT NULL,
+                status VARCHAR(20) NOT NULL,
+                recruited_at DATETIME,
+                ordered_at DATETIME,
+                arrived_at DATETIME,
+                created_at DATETIME NOT NULL,
+                updated_at DATETIME NOT NULL,
+                PRIMARY KEY (id),
+                FOREIGN KEY(host_id) REFERENCES users (id)
+            )
+            """
+        )
+        cursor.execute(f"INSERT INTO pots__new ({col_names}) SELECT {col_names} FROM pots")
+        cursor.execute("DROP TABLE pots")
+        cursor.execute("ALTER TABLE pots__new RENAME TO pots")
+        for idx_sql in index_sqls:
+            cursor.execute(idx_sql)
+        raw_conn.commit()
+    except Exception:
+        raw_conn.rollback()
+        raise
+    finally:
+        try:
+            raw_conn.cursor().execute("PRAGMA foreign_keys=ON")
+        finally:
+            raw_conn.close()

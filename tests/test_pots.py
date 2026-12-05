@@ -1173,7 +1173,7 @@ def test_order_pot_success_updates_status_and_ordered_at(client, db):
 
 # ---------- 12. 댓글 작성 및 상세 조회 반영 (POST /pots/{pot_id}/comments) ----------
 def test_create_comment_requires_login_and_404_for_missing_pot(client, db):
-    # 1) 비로그인 요청 시 차단 확인 (CSRF 선검증 시 403, 인증 리다이렉트 시 303)
+    # 1) 비로그ddocker compose up -d --build인 요청 시 차단 확인 (CSRF 선검증 시 403, 인증 리다이렉트 시 303)
     res_unauth = client.post("/pots/1/comments", data={"content": "안녕하세요"})
     assert res_unauth.status_code in (303, 403)
     if res_unauth.status_code == 303:
@@ -1248,3 +1248,88 @@ def test_create_comment_success_and_shown_on_detail(client, db):
     detail_res = client.get(f"/pots/{pot.id}")
     assert detail_res.status_code == 200
     assert "수령 시간 6시 반 괜찮나요?" in detail_res.text
+
+
+def test_migrate_legacy_recruited_at_not_null_allows_pot_creation(client, db):
+    from app.database import engine, migrate_sqlite_schema
+
+    signup(client, school_email="host1234@duksung.ac.kr", nickname="총대덕새")
+    login(client, email="host1234@duksung.ac.kr")
+
+    # 기존 팟 + 참여자 데이터 1건 생성 (외래키 참조 유지 확인용)
+    res_old = post_form(
+        client,
+        "/pots",
+        _valid_pot_form(
+            title="기존 팟",
+            goal_amount="10000",
+            item_name=["김밥"],
+            item_qty=["1"],
+            item_price=["10000"],
+        ),
+        token_from="/pots/new",
+    )
+    assert res_old.status_code == 303
+
+    # 옛 스키마 상태(pots.recruited_at NOT NULL)로 되돌린 뒤 마이그레이션 실행
+    raw = engine.raw_connection()
+    try:
+        cur = raw.cursor()
+        raw.commit()
+        cur.execute("PRAGMA foreign_keys=OFF")
+        cur.execute("BEGIN")
+        cur.execute(
+            """
+            CREATE TABLE pots__legacy (
+                id INTEGER NOT NULL,
+                host_id INTEGER NOT NULL,
+                title VARCHAR(100) NOT NULL,
+                description VARCHAR(200) NOT NULL,
+                category VARCHAR(20) NOT NULL,
+                site_name VARCHAR(50) NOT NULL,
+                goal_amount INTEGER NOT NULL,
+                delivery_fee INTEGER NOT NULL,
+                free_delivery_min INTEGER,
+                pickup_place VARCHAR(100) NOT NULL,
+                deadline DATETIME NOT NULL,
+                status VARCHAR(20) NOT NULL,
+                recruited_at DATETIME NOT NULL,
+                ordered_at DATETIME,
+                arrived_at DATETIME,
+                created_at DATETIME NOT NULL,
+                updated_at DATETIME NOT NULL,
+                PRIMARY KEY (id),
+                FOREIGN KEY(host_id) REFERENCES users (id)
+            )
+            """
+        )
+        cur.execute("INSERT INTO pots__legacy SELECT * FROM pots")
+        cur.execute("DROP TABLE pots")
+        cur.execute("ALTER TABLE pots__legacy RENAME TO pots")
+        raw.commit()
+    finally:
+        raw.cursor().execute("PRAGMA foreign_keys=ON")
+        raw.close()
+
+    migrate_sqlite_schema()
+
+    # 목표 금액 미달 상태에서 새 팟 생성 시 recruited_at=None 이어도 500 없이 성공해야 함
+    res_new = post_form(
+        client,
+        "/pots",
+        _valid_pot_form(
+            title="새 팟",
+            goal_amount="20000",
+            item_name=["떡볶이"],
+            item_qty=["1"],
+            item_price=["14000"],
+        ),
+        token_from="/pots/new",
+    )
+    assert res_new.status_code == 303
+
+    pots = list(db.scalars(select(Pot).order_by(Pot.id.asc())).all())
+    assert len(pots) == 2
+    assert pots[0].title == "기존 팟"
+    assert pots[1].title == "새 팟"
+    assert pots[1].recruited_at is None
