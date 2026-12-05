@@ -81,6 +81,15 @@ def datetime_local(value: datetime | None) -> str:
     return f"{_to_kst(value):%Y-%m-%dT%H:%M}"
 
 
+def link_text(url: str | None) -> str:
+    """상품 링크 표시용: https:// · www. · 끝의 / 를 떼서 짧게 (baemin.me/xk3Ab9)"""
+    if not url:
+        return ""
+    text = url.split("://", 1)[-1]
+    text = text.removeprefix("www.")
+    return text.rstrip("/")
+
+
 def _asset_version() -> str:
     """정적 파일(app.js, app.css) 내용 해시. 주소 뒤 ?v=로 붙여서 파일이 바뀌면 브라우저가 새로 받게 함"""
     digest = hashlib.md5()
@@ -96,7 +105,7 @@ templates.env.globals["asset_version"] = _asset_version()
 
 templates.env.filters.update(
     won=won, points=points, deadline_text=deadline_text, deadline_clock=deadline_clock, hhmm=hhmm,
-    datetime_local=datetime_local, month_day=month_day,
+    datetime_local=datetime_local, month_day=month_day, link_text=link_text,
 )
 
 

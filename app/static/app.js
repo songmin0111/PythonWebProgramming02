@@ -149,3 +149,20 @@ document.querySelectorAll("[data-toss-widget]").forEach(async (box) => {
     showError(error?.message ?? "결제창을 불러오지 못했어요");
   }
 });
+
+// 상품 사진 크게 보기: [data-photo-open] 버튼을 누르면 [data-photo-dialog] 창에 사진을 띄움 (사진 밖을 누르면 닫힘)
+document.querySelectorAll("[data-photo-dialog]").forEach((dialog) => {
+  const image = dialog.querySelector("[data-photo-image]");
+  const title = dialog.querySelector("[data-photo-title]");
+  document.querySelectorAll("[data-photo-open]").forEach((button) => {
+    button.addEventListener("click", () => {
+      image.src = button.dataset.photoOpen;
+      image.alt = button.dataset.photoCaption || "상품 사진";
+      title.textContent = button.dataset.photoCaption || "";
+      dialog.showModal();
+    });
+  });
+  dialog.addEventListener("click", (event) => {
+    if (event.target === dialog) dialog.close();
+  });
+});
