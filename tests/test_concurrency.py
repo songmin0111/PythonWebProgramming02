@@ -9,14 +9,17 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 from sqlalchemy import func, select
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import joinedload
 
 from app.database import SessionLocal
 from app.models import (
-    LedgerEntry, LedgerType, OrderItem, Participation, ParticipationStatus, Pot, PotStatus, User,
+    LedgerEntry, LedgerType, OrderItem, Participation, ParticipationStatus, PaymentOrder, PaymentStatus, Pot,
+    PotStatus, User,
 )
 from app.schemas.pots import OrderItemInput, ParticipationCreateForm
 from app.services import pots as pot_service
+from app.services import wallet as wallet_service
 
 
 def _user(db, email, balance=100_000) -> User:
@@ -224,3 +227,131 @@ def test_ledger_balance_after_matches_real_balance(db):
     ).all()
     assert [(e.amount, e.balance_after) for e in entries] == [(-8000, 12000), (-7000, 5000)]
     assert db.get(User, m1.id).balance == 5000
+
+
+# ---------- #69 충전 승인 중 DB 잠금 · 동시 신청 ----------
+def _order(db, user, amount=30000) -> PaymentOrder:
+    order = PaymentOrder(user_id=user.id, order_id=f"dukpot-test-{user.id}-{amount}", amount=amount)
+    db.add(order)
+    db.commit()
+    return order
+
+
+def _short_wait_session():
+    """잠금을 5초 기다리지 않고 0.5초만 기다리는 세션 (잠겨 있으면 바로 OperationalError)"""
+    sess = SessionLocal()
+    sess.connection().exec_driver_sql("PRAGMA busy_timeout = 500")
+    return sess
+
+
+def test_other_writes_work_while_waiting_for_toss(db):
+    # 토스 승인 응답을 기다리는 동안 다른 회원의 쓰기 요청이 잠금 오류 없이 처리돼야 함
+    payer = _user(db, "payer001@duksung.ac.kr", balance=0)
+    other = _user(db, "other001@duksung.ac.kr", balance=0)
+    order = _order(db, payer)
+    other_write = {}
+
+    def slow_confirm(payment_key, order_id, amount):
+        sess = _short_wait_session()
+        try:
+            wallet_service.change_balance(sess, other.id, 10000, LedgerType.CHARGE.value)
+            sess.commit()
+            other_write["ok"] = True
+        except OperationalError as e:
+            other_write["error"] = str(e)
+        finally:
+            sess.close()
+        return {"status": "DONE"}
+
+    sess_a = SessionLocal()
+    try:
+        wallet_service.confirm_charge(
+            sess_a, sess_a.get(User, payer.id), "pk_test", order.order_id, 30000, confirm=slow_confirm
+        )
+    finally:
+        sess_a.close()
+
+    assert other_write == {"ok": True}
+    db.expire_all()
+    assert db.get(User, payer.id).balance == 30000
+    assert db.get(User, other.id).balance == 10000
+    assert db.get(PaymentOrder, order.id).status == PaymentStatus.DONE.value
+
+
+def test_same_order_confirmed_twice_at_once_charges_once(db):
+    # 승인 응답을 기다리는 사이 같은 주문의 성공 콜백이 한 번 더 와도 한 번만 충전
+    payer = _user(db, "payer001@duksung.ac.kr", balance=0)
+    order = _order(db, payer)
+    calls, second = [], {}
+
+    def slow_confirm(payment_key, order_id, amount):
+        calls.append(order_id)
+        sess = _short_wait_session()
+        try:
+            wallet_service.confirm_charge(sess, sess.get(User, payer.id), "pk_test", order_id, 30000, confirm=slow_confirm)
+            second["result"] = "charged"
+        except wallet_service.PaymentNotConfirmed as e:
+            second["result"] = str(e)
+        except OperationalError as e:
+            second["result"] = f"locked: {e}"
+        finally:
+            sess.close()
+        return {"status": "DONE"}
+
+    sess_a = SessionLocal()
+    try:
+        wallet_service.confirm_charge(
+            sess_a, sess_a.get(User, payer.id), "pk_test", order.order_id, 30000, confirm=slow_confirm
+        )
+    finally:
+        sess_a.close()
+
+    assert second == {"result": "이미 처리 중인 주문이에요"}
+    assert len(calls) == 1
+    db.expire_all()
+    assert db.get(User, payer.id).balance == 30000
+    assert db.scalar(select(func.count()).where(LedgerEntry.type == LedgerType.CHARGE.value)) == 1
+
+
+def test_toss_reject_after_claim_marks_failed(db):
+    payer = _user(db, "payer001@duksung.ac.kr", balance=0)
+    order = _order(db, payer)
+
+    def reject(payment_key, order_id, amount):
+        raise wallet_service.TossConfirmError("REJECT_CARD_COMPANY", "카드사에서 거절했어요")
+
+    with pytest.raises(wallet_service.PaymentNotConfirmed):
+        wallet_service.confirm_charge(db, db.get(User, payer.id), "pk_test", order.order_id, 30000, confirm=reject)
+    db.expire_all()
+    assert db.get(PaymentOrder, order.id).status == PaymentStatus.FAILED.value
+    assert db.get(User, payer.id).balance == 0
+
+
+def test_join_same_pot_twice_at_once_second_is_cannot_join(db):
+    # 처음 신청하는 팟에 두 번 동시에 신청: 두 번째 요청은 "아직 신청 없음"으로 본 뒤 저장하다 중복 제약에 걸림
+    host = _user(db, "host1234@duksung.ac.kr")
+    member = _user(db, "member01@duksung.ac.kr", balance=50000)
+    pot = _pot(db, host)
+
+    sess_a, sess_b = SessionLocal(), SessionLocal()
+    try:
+        pot_service.join_pot(sess_a, pot.id, sess_a.get(User, member.id), _form(12000))
+
+        original_scalar = sess_b.scalar
+
+        def scalar_before_a_committed(stmt, *args, **kwargs):
+            # B가 A의 신청이 저장되기 전에 "기존 신청" 조회를 했던 상황
+            if stmt.column_descriptions[0]["entity"] is Participation:
+                return None
+            return original_scalar(stmt, *args, **kwargs)
+
+        sess_b.scalar = scalar_before_a_committed
+        with pytest.raises(pot_service.CannotJoinPot):
+            pot_service.join_pot(sess_b, pot.id, sess_b.get(User, member.id), _form(12000))
+    finally:
+        sess_a.close()
+        sess_b.close()
+
+    db.expire_all()
+    assert db.get(User, member.id).balance == 50000 - 15000  # 한 번만 보관
+    assert db.scalar(select(func.count()).where(Participation.user_id == member.id)) == 1

@@ -18,6 +18,9 @@ router = APIRouter(prefix="/wallet", tags=["지갑·충전 (화면)"])
 HTML = {"content": {"text/html": {}}}
 
 
+PROCESSING_MESSAGE = "결제 승인을 처리하고 있어요. 잠시 뒤 지갑에서 확인해 주세요"
+
+
 def _failed_url(order_id: str = "", message: str = "") -> str:
     query = {k: v for k, v in {"order_id": order_id, "message": message}.items() if v}
     return "/wallet/charge/failed" + (f"?{urlencode(query)}" if query else "")
@@ -104,6 +107,8 @@ def pay_page(
         return RedirectResponse("/wallet/charge", status_code=303)
     if order.status == PaymentStatus.DONE.value:
         return RedirectResponse(f"/wallet/charged?order_id={order.order_id}", status_code=303)
+    if order.status == PaymentStatus.PROCESSING.value:
+        return RedirectResponse(_failed_url(order.order_id, PROCESSING_MESSAGE), status_code=303)
     if order.status != PaymentStatus.READY.value:
         return RedirectResponse(_failed_url(order.order_id), status_code=303)
     base = str(request.base_url).rstrip("/")
@@ -175,7 +180,8 @@ def charged_page(
     except wallet_service.PaymentOrderNotFound:
         return RedirectResponse("/wallet", status_code=303)
     if order.status != PaymentStatus.DONE.value:
-        return RedirectResponse(_failed_url(order.order_id), status_code=303)
+        message = PROCESSING_MESSAGE if order.status == PaymentStatus.PROCESSING.value else ""
+        return RedirectResponse(_failed_url(order.order_id, message), status_code=303)
     entry = wallet_service.charge_entry(db, user, order)
     balance_before = (entry.balance_after if entry else user.balance) - order.amount
     return render(request, "wallet/charged.html", {"user": user, "order": order, "balance_before": balance_before})
