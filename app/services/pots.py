@@ -845,7 +845,7 @@ def _settle_if_all_confirmed(db: Session, pot: Pot) -> None:
 
 def _settle_pot(db: Session, pot: Pot, members: list[Participation]) -> None:
     """정산: 배송비 N빵 확정, 남은 보관 포인트 환불(REFUND +), 총대 입금(SETTLE +). 커밋은 호출한 쪽에서"""
-    fee = pot.fee_per_person  # 확정 인원(총대 포함) 기준 올림
+    fee = pot.fee_per_person  # 확정 인원(총대 포함) 기준 내림, 차액은 총대 부담
     received = 0
 
     for p in members:
