@@ -9,9 +9,10 @@ from tests.test_pots import _valid_pot_form, ensure_pot_templates  # noqa: F401 
 
 
 def test_join_shows_notice_when_deadline_passed(client, db):
+    # 목표 금액을 채운 팟이라 마감이 지나도 자동 취소되지 않고, 신청만 막힘
     signup(client, school_email="host1234@duksung.ac.kr", nickname="총대덕새")
     login(client, email="host1234@duksung.ac.kr")
-    post_form(client, "/pots", _valid_pot_form(title="마감된 팟"), token_from="/pots/new")
+    post_form(client, "/pots", _valid_pot_form(title="마감된 팟", goal_amount="14000"), token_from="/pots/new")
     pot = db.scalar(select(Pot))
 
     signup(client, school_email="member12@duksung.ac.kr", nickname="참여덕새")

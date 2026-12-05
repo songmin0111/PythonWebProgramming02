@@ -1,12 +1,14 @@
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.staticfiles import StaticFiles
 
 from app import models  # noqa: F401  (모델을 불러와야 Base가 표를 알아요)
-from app.database import Base, engine
+from app.database import Base, SessionLocal, engine
 from app.dependencies import LoginRequired, login_required_handler
 from app.routers import api, auth, me, pots, uploads, wallet
+from app.services.pots import expire_overdue_pots
 
 
 @asynccontextmanager
@@ -32,6 +34,22 @@ TAGS = [
 ]
 
 app = FastAPI(title="덕팟", description=DESCRIPTION, openapi_tags=TAGS, lifespan=lifespan)
+
+# 마감 지난 팟 확인을 건너뛰는 주소 (화면이 아닌 정적 파일·사진·상태 확인)
+SKIP_EXPIRE_PREFIXES = ("/static", "/uploads", "/health")
+
+
+def _expire_overdue_pots() -> None:
+    with SessionLocal() as db:
+        expire_overdue_pots(db)
+
+
+@app.middleware("http")
+async def expire_overdue_pots_middleware(request: Request, call_next):
+    """페이지를 열 때마다 마감이 지났는데 목표 금액을 못 채운 팟을 취소·환불 (별도 스케줄러 없음)"""
+    if not request.url.path.startswith(SKIP_EXPIRE_PREFIXES):
+        await run_in_threadpool(_expire_overdue_pots)
+    return await call_next(request)
 app.add_exception_handler(LoginRequired, login_required_handler)
 app.include_router(auth.router)
 app.include_router(pots.router)

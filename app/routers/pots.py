@@ -1332,7 +1332,9 @@ def refund_all_action(
 
 
 def _cancel_reason(pot: Pot) -> str:
-    """취소된 팟의 사유: 주문 뒤 정산 보류에서 취소했으면 전액 환불, 아니면 총대 취소"""
+    """취소된 팟의 사유: 마감까지 목표 금액 미달로 자동 취소, 주문 뒤 정산 보류에서 취소했으면 전액 환불, 아니면 총대 취소"""
+    if pot_service.is_expired_by_deadline(pot):
+        return "마감까지 목표 금액 미달"
     return "전액 환불" if pot.ordered_at is not None else "총대가 취소"
 
 

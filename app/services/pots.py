@@ -1,7 +1,7 @@
 """공동구매 팟 생성 및 목록 조회 비즈니스 로직 (라우터가 아닌 서비스에 배치)"""
 from datetime import datetime, timezone
 
-from sqlalchemy import or_, select
+from sqlalchemy import or_, select, update
 from sqlalchemy.orm import Session, joinedload
 
 from app.models import (
@@ -79,6 +79,9 @@ def create_pot(db: Session, host: User, data: PotCreateForm) -> Pot:
 
 
 # 반환 타입을 list[dict] -> list[Pot]으로 변경 & sort="new" 반영
+FINISHED_POT_STATUSES = (PotStatus.SETTLED.value, PotStatus.CANCELED.value)
+
+
 def list_pots(
     db: Session,
     q: str = "",
@@ -90,6 +93,9 @@ def list_pots(
         joinedload(Pot.host),
         joinedload(Pot.participations),
     )
+
+    # 정산 완료·취소된 팟은 목록에서 뺌 (상세 주소와 마이 화면에서는 계속 볼 수 있음)
+    stmt = stmt.where(Pot.status.not_in(FINISHED_POT_STATUSES))
 
     # 카테고리 필터링
     if category and category in {c.value for c in PotCategory}:
@@ -974,6 +980,59 @@ def refund_all_pot(db: Session, pot_id: int, user: User) -> int:
         db.rollback()
         raise
     return total
+
+
+# ---------- 마감 지난 팟 자동 취소·환불 ----------
+def expire_overdue_pots(db: Session) -> list[int]:
+    """마감이 지났는데 목표 금액을 못 채운 모집 중 팟을 취소(CANCELED)하고,
+    대기·확정 신청의 맡긴 포인트를 전액 환불. 페이지를 열 때마다 불러서 확인 (별도 스케줄러 없음).
+    목표 금액을 채운 팟은 총대가 주문할 수 있게 그대로 둠. 취소한 팟 id 목록을 반환"""
+    now = datetime.now(timezone.utc)
+    stmt = (
+        select(Pot)
+        .options(joinedload(Pot.participations).joinedload(Participation.user))
+        .where(Pot.status == PotStatus.RECRUITING.value, Pot.deadline <= now)
+    )
+    expired: list[int] = []
+    try:
+        for pot in db.scalars(stmt).unique().all():
+            if pot.accepted_total >= pot.goal_amount:
+                continue
+            # 같은 팟을 두 요청이 동시에 처리해도 한 번만 환불되게, 아직 모집 중일 때만 상태를 바꿈
+            claimed = db.execute(
+                update(Pot)
+                .where(Pot.id == pot.id, Pot.status == PotStatus.RECRUITING.value)
+                .values(status=PotStatus.CANCELED.value, updated_at=now)
+                .execution_options(synchronize_session=False)
+            ).rowcount
+            if claimed != 1:
+                continue
+            _refund_members(
+                db,
+                pot,
+                {ParticipationStatus.PENDING.value, ParticipationStatus.ACCEPTED.value},
+            )
+            for p in pot.participations:
+                if p.is_host:
+                    p.status = ParticipationStatus.CANCELED.value
+            expired.append(pot.id)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    return expired
+
+
+def is_expired_by_deadline(pot: Pot) -> bool:
+    """마감까지 목표 금액 미달로 자동 취소된 팟인지 (주문 전, 목표 달성 기록 없음, 마감 뒤에 취소)"""
+    if pot.status != PotStatus.CANCELED.value or pot.ordered_at is not None or pot.recruited_at is not None:
+        return False
+    deadline, changed = pot.deadline, pot.updated_at
+    if deadline.tzinfo is None:
+        deadline = deadline.replace(tzinfo=timezone.utc)
+    if changed.tzinfo is None:
+        changed = changed.replace(tzinfo=timezone.utc)
+    return changed >= deadline
 
 
 # ---------- 문제 신고 · 신고 해결 ----------
