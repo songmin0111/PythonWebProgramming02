@@ -2,7 +2,7 @@
 {% block title %}내 신청 · 덕팟{% endblock %}
 {% block content %}
 {# 09 수락 대기 / 11 수락됨 / 12 거절됨: participation.status로 분기 #}
-{% from "_macros.html" import row %}
+{% from "_macros.html" import row, photo_thumb, photo_dialog %}
 {% set status = participation.status %}
 
 <section class="flex flex-1 flex-col items-center justify-center gap-4 px-6 pt-3 pb-2">
@@ -46,6 +46,18 @@
       {{ row("내 주문", participation.items|map(attribute="name")|join(" · ")) }}
       {{ row("주문 합계", participation.item_total|won) }}
       {{ row("보관 포인트", participation.held_amount|points, "primary") }}
+      {% if participation.image_path %}
+      <div class="summary-row items-center">
+        <span class="text-ink-sub">상품 사진</span>
+        {{ photo_thumb(participation.image_path, "내가 올린 상품 사진") }}
+      </div>
+      {% endif %}
+      {% if participation.link %}
+      <div class="summary-row gap-3">
+        <span class="shrink-0 text-ink-sub">상품 링크</span>
+        <a class="min-w-0 truncate font-medium text-primary underline" href="{{ participation.link }}" target="_blank" rel="noopener noreferrer">{{ participation.link|link_text }}</a>
+      </div>
+      {% endif %}
       <div class="summary-row">
         <span class="text-ink-sub">상태</span>
         <span class="rounded-tag bg-accent-soft px-2.5 py-1 text-small font-medium text-ink">수락 대기</span>
@@ -67,4 +79,5 @@
   <a class="cta-outline" href="/pots/{{ pot.id }}/leave">신청 내용 수정 · 취소</a>
   {% endif %}
 </div>
+{% if participation.image_path %}{{ photo_dialog() }}{% endif %}
 {% endblock %}

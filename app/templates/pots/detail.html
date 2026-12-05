@@ -3,6 +3,9 @@
 {% block content %}
 {# 07 팟 상세 · 모집 중 / 14 모집 마감: pot.status가 RECRUITING이 아니면 마감 화면 #}
 {% set closed = pot.status != "RECRUITING" %}
+{% from "_macros.html" import photo_thumb, photo_dialog %}
+{# 확정 주문 줄의 상품 사진은 로그인했을 때만 (사진 주소가 로그인해야 열림) #}
+{% set show_photos = user and pot.accepted|selectattr("image_path")|list %}
 
 {% with title="팟 상세", back_url="/pots" %}{% include "_page_header.html" %}{% endwith %}
 
@@ -57,6 +60,9 @@
   <h2 class="text-body font-semibold text-ink">확정된 주문 ({{ pot.accepted|length }}명)</h2>
   {% for p in pot.accepted %}
   <div class="flex items-center gap-3 rounded-tag bg-bg p-3">
+    {% if show_photos and p.image_path %}
+    {{ photo_thumb(p.image_path, p.user.nickname ~ "님이 올린 상품 사진", "size-12") }}
+    {% endif %}
     <div class="flex min-w-0 flex-1 flex-col gap-0.5">
       <p class="text-body font-semibold text-ink">{{ p.user.nickname }}{{ " (총대)" if p.is_host }}</p>
       <p class="text-small text-ink-sub">{{ p.items|map(attribute="name")|join(" · ") }}{{ " · 내 몫 직접 결제" if p.is_host
@@ -65,6 +71,9 @@
     <p class="text-body-sm font-bold text-ink">{{ p.item_total|won }}</p>
   </div>
   {% endfor %}
+  {% if show_photos %}
+  <p class="text-small text-ink-sub">사진을 누르면 크게 볼 수 있어요</p>
+  {% endif %}
   {% if pot.pending %}
   <p class="text-small font-bold text-primary">신청 {{ pot.pending|length }}명이 총대 확인을 기다리고 있어요.</p>
   {% endif %}
@@ -132,4 +141,5 @@
   <span class="cta" aria-disabled="true">신청할 수 없어요</span>
   {% endif %}
 </div>
+{% if show_photos %}{{ photo_dialog() }}{% endif %}
 {% endblock %}
