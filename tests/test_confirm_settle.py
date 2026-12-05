@@ -142,3 +142,53 @@ def test_single_member_settle_splits_delivery_fee(client, db):
     assert member.balance == 100_000 - 13000 + 1500
     assert host.balance == 100_000 + 11500
     assert _my_part(db, pot.id, emails[0]).fee_share == 1500
+
+
+def _settle_with_fee(client, db, count, delivery_fee, held_amount):
+    """배송비를 바꾸고(무료배달 기준 없음) 참여자 보관 포인트를 held_amount로 맞춘 뒤 전원 수령 확인"""
+    pot, emails = _pot_with_members(client, db, count=count)
+    pot.delivery_fee = delivery_fee
+    pot.free_delivery_min = None
+    for email in emails:
+        member = db.scalar(select(User).where(User.school_email == email))
+        member.balance = 100_000 - held_amount
+        _my_part(db, pot.id, email).held_amount = held_amount
+    db.commit()
+    for email in emails:
+        login(client, email=email)
+        assert _confirm(client, pot.id).status_code == 303
+    db.expire_all()
+    return pot, emails
+
+
+def test_settle_fee_rounds_down_host_pays_remainder(client, db):
+    # 배송비 1,201원 ÷ 2명(총대 포함) = 600P (내림), 남는 1원은 총대 부담
+    pot, emails = _settle_with_fee(client, db, count=1, delivery_fee=1201, held_amount=11201)
+    member = db.scalar(select(User).where(User.school_email == emails[0]))
+    host = db.scalar(select(User).where(User.school_email == HOST))
+    assert _my_part(db, pot.id, emails[0]).fee_share == 600
+    refund = db.scalar(
+        select(LedgerEntry).where(LedgerEntry.user_id == member.id, LedgerEntry.type == LedgerType.REFUND.value)
+    )
+    assert refund.amount == 601
+    assert member.balance == 100_000 - 11201 + 601
+    assert host.balance == 100_000 + 10600
+
+
+def test_settle_fee_divides_evenly(client, db):
+    # 배송비 1,200원 ÷ 2명 = 600P, 나누어떨어지므로 총대 추가 부담 없음
+    pot, emails = _settle_with_fee(client, db, count=1, delivery_fee=1200, held_amount=11200)
+    host = db.scalar(select(User).where(User.school_email == HOST))
+    assert _my_part(db, pot.id, emails[0]).fee_share == 600
+    assert host.balance == 100_000 + 10600
+
+
+def test_settle_fee_three_people_rounds_down(client, db):
+    # 배송비 1,000원 ÷ 3명(총대 포함) = 333P (내림), 남는 1원은 총대 부담
+    pot, emails = _settle_with_fee(client, db, count=2, delivery_fee=1000, held_amount=11000)
+    for email in emails:
+        assert _my_part(db, pot.id, email).fee_share == 333
+        member = db.scalar(select(User).where(User.school_email == email))
+        assert member.balance == 100_000 - 11000 + (11000 - 10000 - 333)
+    host = db.scalar(select(User).where(User.school_email == HOST))
+    assert host.balance == 100_000 + (10000 + 333) * 2

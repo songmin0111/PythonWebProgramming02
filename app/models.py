@@ -1,6 +1,5 @@
 """DB 테이블 정의: users, ledger, sessions, login_failures, pots, participations, order_items, comments, reports"""
 import enum
-import math  # ← fee_per_person 올림 계산용
 from datetime import datetime, timezone
 
 from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Integer, String, event, UniqueConstraint
@@ -221,11 +220,11 @@ class Pot(Base):
 
     @property
     def fee_per_person(self) -> int:
-        """1인당 배송비 분담액 (확정 인원 기준 올림, 0명이면 배송비 그대로)"""
+        """1인당 배송비 분담액 (확정 인원 기준 내림, 나누어떨어지지 않는 차액은 총대 부담, 0명이면 배송비 그대로)"""
         count = len(self.accepted)
         if count <= 0:
             return self.actual_delivery_fee
-        return math.ceil(self.actual_delivery_fee / count)
+        return self.actual_delivery_fee // count
     # ---
     
 class ParticipationStatus(str, enum.Enum):
