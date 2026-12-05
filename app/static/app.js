@@ -166,3 +166,13 @@ document.querySelectorAll("[data-photo-dialog]").forEach((dialog) => {
     if (event.target === dialog) dialog.close();
   });
 });
+
+// 오류 화면의 "이전으로": 이 사이트에서 넘어왔으면 뒤로 가고, 아니면 링크(홈)로 이동
+document.querySelectorAll("[data-history-back]").forEach((link) => {
+  link.addEventListener("click", (event) => {
+    if (document.referrer.startsWith(location.origin) && history.length > 1) {
+      event.preventDefault();
+      history.back();
+    }
+  });
+});
