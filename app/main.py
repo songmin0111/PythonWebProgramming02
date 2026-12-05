@@ -7,6 +7,7 @@ from fastapi.staticfiles import StaticFiles
 from app import models  # noqa: F401  (모델을 불러와야 Base가 표를 알아요)
 from app.database import Base, SessionLocal, engine
 from app.dependencies import LoginRequired, login_required_handler
+from app.errors import register_error_pages
 from app.routers import api, auth, me, pots, uploads, wallet
 from app.services.pots import expire_overdue_pots
 
@@ -51,6 +52,7 @@ async def expire_overdue_pots_middleware(request: Request, call_next):
         await run_in_threadpool(_expire_overdue_pots)
     return await call_next(request)
 app.add_exception_handler(LoginRequired, login_required_handler)
+register_error_pages(app)  # 화면 주소 오류는 error.html, /api는 JSON
 app.include_router(auth.router)
 app.include_router(pots.router)
 app.include_router(wallet.router)
