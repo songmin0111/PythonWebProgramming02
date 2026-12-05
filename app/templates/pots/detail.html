@@ -4,7 +4,7 @@
 {# 07 팟 상세 · 모집 중 / 14 모집 마감: pot.status가 RECRUITING이 아니면 마감 화면 #}
 {% set closed = pot.status != "RECRUITING" %}
 {% from "_macros.html" import photo_thumb, photo_dialog %}
-{# 확정 주문 줄의 상품 사진은 로그인했을 때만 (사진 주소가 로그인해야 열림) #}
+{# 확정 주문 줄의 상품 사진·링크는 로그인했을 때만 (사진 주소가 로그인해야 열림) #}
 {% set show_photos = user and pot.accepted|selectattr("image_path")|list %}
 
 {% with title="팟 상세", back_url="/pots" %}{% include "_page_header.html" %}{% endwith %}
@@ -67,6 +67,11 @@
       <p class="text-body font-semibold text-ink">{{ p.user.nickname }}{{ " (총대)" if p.is_host }}</p>
       <p class="text-small text-ink-sub">{{ p.items|map(attribute="name")|join(" · ") }}{{ " · 내 몫 직접 결제" if p.is_host
         }}</p>
+      {% set link = p.link|safe_link if user else None %}
+      {% if link %}
+      <a class="truncate text-small font-medium text-primary underline" href="{{ link }}" target="_blank"
+        rel="noopener noreferrer">{{ link|link_text }}</a>
+      {% endif %}
     </div>
     <p class="text-body-sm font-bold text-ink">{{ p.item_total|won }}</p>
   </div>
