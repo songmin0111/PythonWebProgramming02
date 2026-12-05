@@ -2,6 +2,7 @@
 from datetime import datetime, timezone
 
 from sqlalchemy import or_, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
 from app.models import (
@@ -383,6 +384,10 @@ def join_pot(
         change_balance(db, applicant.id, -held_amount, LedgerType.HOLD.value, pot.id)
 
         db.commit()
+    except IntegrityError:
+        # 같은 회원이 처음 신청하는 팟에 동시에 두 번 신청: 먼저 저장된 신청만 남고 이 요청은 안내로 돌려보냄
+        db.rollback()
+        raise CannotJoinPot("이미 참여 신청했거나 참여 중인 팟이에요")
     except Exception:
         db.rollback()
         raise

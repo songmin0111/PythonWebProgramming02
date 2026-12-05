@@ -198,38 +198,55 @@ def confirm_charge(
     db: Session, user: User, payment_key: str, order_id: str, amount: int, confirm=None,
 ) -> PaymentOrder:
     """successUrl 처리: 금액 검증 → 토스 승인 → 잔액 증가 + 원장 CHARGE(+) + 주문 DONE.
-    READY 조건으로 상태를 바꿔 같은 주문을 두 번 충전하지 않음"""
+    READY → PROCESSING 선점을 먼저 커밋해 같은 주문을 두 번 승인하지 않고,
+    토스 API(최대 10초)는 DB 쓰기 잠금 없이 기다림. 그동안 다른 사람의 쓰기 요청도 바로 처리됨"""
     confirm = confirm or toss_confirm  # 테스트에서 toss_confirm을 바꿔 끼울 수 있게 호출 시점에 찾음
     order = get_my_order(db, user, order_id)
     if order.status == PaymentStatus.DONE.value:
         return order  # 새로고침 등으로 다시 들어온 경우: 이미 충전됨
+    if order.status == PaymentStatus.PROCESSING.value:
+        raise PaymentNotConfirmed("이미 처리 중인 주문이에요")
     if order.status != PaymentStatus.READY.value:
         raise PaymentNotConfirmed("이미 실패 처리된 주문이에요")
     if amount != order.amount:
         _mark_failed(db, order)
         raise PaymentNotConfirmed("결제 금액이 주문 금액과 달라요")
 
-    # 승인 API 호출 전에 READY → DONE으로 선점 (동시 요청 중 하나만 통과)
-    now = datetime.now(timezone.utc)
+    # 승인 API 호출 전에 READY → PROCESSING으로 선점하고 바로 커밋 (동시 요청 중 하나만 통과, 잠금 해제)
     claimed = db.execute(
         update(PaymentOrder)
         .where(PaymentOrder.id == order.id, PaymentOrder.status == PaymentStatus.READY.value)
-        .values(status=PaymentStatus.DONE.value, payment_key=payment_key, approved_at=now)
+        .values(status=PaymentStatus.PROCESSING.value, payment_key=payment_key)
     ).rowcount
     if claimed != 1:
         db.rollback()
         raise PaymentNotConfirmed("이미 처리 중인 주문이에요")
+    db.commit()
 
     try:
-        result = confirm(payment_key, order_id, amount)
+        result = confirm(payment_key, order_id, amount)  # DB 트랜잭션 밖에서 대기
         if result.get("status") != "DONE":
             raise TossConfirmError(result.get("status", "UNKNOWN"), "결제가 승인되지 않았어요")
+    except TossConfirmError as e:
+        _mark_failed(db, order, PaymentStatus.PROCESSING.value)
+        raise PaymentNotConfirmed(e.message)
+    except Exception:
+        # 예상 못 한 오류: 예전처럼 결제 대기(READY)로 되돌려 다시 시도할 수 있게 함
+        _set_status(db, order, PaymentStatus.PROCESSING.value, PaymentStatus.READY.value)
+        raise
+
+    # 승인 성공: 새 트랜잭션에서 PROCESSING → DONE + 잔액 증가 + 원장 CHARGE(+)
+    now = datetime.now(timezone.utc)
+    try:
+        done = db.execute(
+            update(PaymentOrder)
+            .where(PaymentOrder.id == order.id, PaymentOrder.status == PaymentStatus.PROCESSING.value)
+            .values(status=PaymentStatus.DONE.value, approved_at=now)
+        ).rowcount
+        if done != 1:
+            raise PaymentNotConfirmed("이미 처리 중인 주문이에요")
         change_balance(db, user.id, amount, LedgerType.CHARGE.value, created_at=now)  # 충전은 +
         db.commit()
-    except TossConfirmError as e:
-        db.rollback()
-        _mark_failed(db, order)
-        raise PaymentNotConfirmed(e.message)
     except Exception:
         db.rollback()
         raise
@@ -237,14 +254,19 @@ def confirm_charge(
     return order
 
 
-def _mark_failed(db: Session, order: PaymentOrder) -> None:
+def _set_status(db: Session, order: PaymentOrder, from_status: str, to_status: str) -> None:
+    db.rollback()
     db.execute(
         update(PaymentOrder)
-        .where(PaymentOrder.id == order.id, PaymentOrder.status == PaymentStatus.READY.value)
-        .values(status=PaymentStatus.FAILED.value)
+        .where(PaymentOrder.id == order.id, PaymentOrder.status == from_status)
+        .values(status=to_status)
     )
     db.commit()
     db.refresh(order)
+
+
+def _mark_failed(db: Session, order: PaymentOrder, from_status: str = PaymentStatus.READY.value) -> None:
+    _set_status(db, order, from_status, PaymentStatus.FAILED.value)
 
 
 def fail_order(db: Session, user: User, order_id: str) -> PaymentOrder | None:

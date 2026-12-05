@@ -326,6 +326,7 @@ class PaymentStatus(str, enum.Enum):
     """충전 결제 주문 상태"""
 
     READY = "READY"  # 결제 대기 (결제창 호출 전후)
+    PROCESSING = "PROCESSING"  # 승인 중 (토스 승인 API 응답 대기, 같은 주문의 두 번째 승인 차단)
     DONE = "DONE"  # 승인 완료 (포인트 충전됨)
     FAILED = "FAILED"  # 실패·취소
 
