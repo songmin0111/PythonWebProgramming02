@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
+from app.core.timeutil import as_utc
 from app.models import User, UserSession
 
 SESSION_COOKIE = "dukpot_session"
@@ -14,11 +15,6 @@ SESSION_TTL = timedelta(days=7)
 
 def _hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
-
-
-def _aware(dt: datetime) -> datetime:
-    # SQLite는 시간대 정보를 버리므로 UTC로 간주
-    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 
 def create_session(db: Session, user: User) -> str:
@@ -41,7 +37,7 @@ def get_user_by_token(db: Session, token: str | None) -> User | None:
     row = db.scalar(select(UserSession).where(UserSession.token_hash == _hash(token)))
     if row is None:
         return None
-    if _aware(row.expires_at) <= datetime.now(timezone.utc):
+    if as_utc(row.expires_at) <= datetime.now(timezone.utc):
         db.delete(row)  # 만료 세션 정리
         db.commit()
         return None

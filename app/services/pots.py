@@ -5,6 +5,7 @@ from sqlalchemy import or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
+from app.core.timeutil import as_utc
 from app.models import (
     Comment,
     LedgerEntry,
@@ -28,6 +29,69 @@ from app.schemas.pots import (
 )
 from app.services.photos import discard_photo
 from app.services.wallet import InsufficientPointsError, change_balance, sync_loaded  # noqa: F401 (InsufficientPointsError는 라우터가 pot_service로 씀)
+
+
+# ---------- 예외 ----------
+class PotNotFound(Exception):
+    """존재하지 않는 공동구매 팟"""
+
+
+class NotPotHost(Exception):
+    """해당 팟의 총대가 아님"""
+
+
+class ParticipationNotFound(Exception):
+    """존재하지 않는 참여 신청"""
+
+
+class NotParticipationOwner(Exception):
+    """해당 참여 신청의 작성자가 아님"""
+
+
+class InvalidParticipationState(Exception):
+    """현재 신청 상태에서 할 수 없는 동작 (예: 수락 대기가 아닌 신청의 수락·거절)"""
+
+
+class CannotJoinPot(Exception):
+    """참여 신청 불가 조건 (모집 종료·마감 경과·총대 본인·중복 신청 등)"""
+
+
+class InvalidPotState(Exception):
+    """현재 팟 상태에서 수행할 수 없는 동작"""
+
+
+class NotReporter(Exception):
+    """처리 중인 문제 신고의 신고자가 아님"""
+
+
+# ---------- 공통 헬퍼 ----------
+def _load_pot(
+    db: Session,
+    pot_id: int,
+    *,
+    host: bool = True,
+    users: bool = True,
+    items: bool = False,
+    comments: bool = False,
+    reports: bool = False,
+) -> Pot:
+    """팟 하나를 필요한 연결만 함께 불러옴 (없으면 PotNotFound).
+    host: 총대, users: 신청과 신청자, items: 신청과 주문 항목, comments: 댓글과 작성자, reports: 신고"""
+    options = []
+    if host:
+        options.append(joinedload(Pot.host))
+    if users:
+        options.append(joinedload(Pot.participations).joinedload(Participation.user))
+    if items:
+        options.append(joinedload(Pot.participations).joinedload(Participation.items))
+    if comments:
+        options.append(joinedload(Pot.comments).joinedload(Comment.user))
+    if reports:
+        options.append(joinedload(Pot.reports))
+    pot = db.scalars(select(Pot).options(*options).where(Pot.id == pot_id)).unique().first()
+    if pot is None:
+        raise PotNotFound
+    return pot
 
 
 def _claim(db: Session, obj, from_statuses: set[str], to_status: str, **values) -> bool:
@@ -162,54 +226,13 @@ def get_my_pot_ids(db: Session, user: User | None) -> set[int]:
     return set(db.scalars(stmt).all())
 
 
-class PotNotFound(Exception):
-    """존재하지 않는 공동구매 팟"""
-
-
-class NotPotHost(Exception):
-    """해당 팟의 총대가 아님"""
-
-
-# ← 신청 관리·수락·거절용 예외
-class ParticipationNotFound(Exception):
-    """존재하지 않는 참여 신청"""
-
-
-class InvalidParticipationState(Exception):
-    """수락·거절할 수 없는 신청 상태 (PENDING 아님)"""
-
-
-# 참여 신청 제출용 예외
-class CannotJoinPot(Exception):
-    """참여 신청 불가 조건 (모집 종료·마감 경과·총대 본인·중복 신청 등)"""
-
-
-class InvalidPotState(Exception):
-    """현재 팟 상태에서 수행할 수 없는 동작"""
-
-
-class NotReporter(Exception):
-    """처리 중인 문제 신고의 신고자가 아님"""
-    
 def get_pot_detail(
     db: Session,
     pot_id: int,
     user: User | None,
 ) -> tuple[Pot, bool, Participation | None, bool]:
     """팟 상세 조회 및 사용자 역할별 상태(is_host, my_participation, can_join) 반환"""
-    stmt = (
-        select(Pot)
-        .options(
-            joinedload(Pot.host),
-            joinedload(Pot.participations).joinedload(Participation.user),
-            joinedload(Pot.participations).joinedload(Participation.items),
-            joinedload(Pot.comments).joinedload(Comment.user),
-        )
-        .where(Pot.id == pot_id)
-    )
-    pot = db.scalars(stmt).unique().first()
-    if pot is None:
-        raise PotNotFound
+    pot = _load_pot(db, pot_id, items=True, comments=True)
 
     is_host = user is not None and pot.host_id == user.id
 
@@ -226,10 +249,7 @@ def get_pot_detail(
                 my_participation = p
                 break
 
-    deadline = pot.deadline
-    if deadline.tzinfo is None:
-        deadline = deadline.replace(tzinfo=timezone.utc)
-    is_before_deadline = deadline > datetime.now(timezone.utc)
+    is_before_deadline = as_utc(pot.deadline) > datetime.now(timezone.utc)
 
     can_join = (
         pot.status == PotStatus.RECRUITING.value
@@ -238,7 +258,8 @@ def get_pot_detail(
         and my_participation is None
     )
     return pot, is_host, my_participation, can_join
-    
+
+
 # 참여 신청 조회
 def get_my_participation_status(
     db: Session,
@@ -246,18 +267,7 @@ def get_my_participation_status(
     user: User,
 ) -> tuple[Pot, Participation]:
     """참여 신청 완료·현황 화면(/pots/{pot_id}/joined)용 팟 및 내 참여 신청 조회"""
-    pot_stmt = (
-        select(Pot)
-        .options(
-            joinedload(Pot.host),
-            joinedload(Pot.participations).joinedload(Participation.user),
-            joinedload(Pot.participations).joinedload(Participation.items),
-        )
-        .where(Pot.id == pot_id)
-    )
-    pot = db.scalars(pot_stmt).unique().first()
-    if pot is None:
-        raise PotNotFound
+    pot = _load_pot(db, pot_id, items=True)
 
     part_stmt = (
         select(Participation)
@@ -277,6 +287,7 @@ def get_my_participation_status(
 
     return pot, participation
 
+
 # 참여 신청 제출 (신규 및 REJECTED/CANCELED 재신청 처리)
 def join_pot(
     db: Session,
@@ -291,17 +302,7 @@ def join_pot(
     - 잔액 >= 주문 합계 + 배송비(최대치) 검증 (부족 시 InsufficientPointsError(shortage))
     - 단일 트랜잭션으로 잔액 차감 + participations(PENDING) + order_items + ledger(HOLD) 처리
     """
-    pot_stmt = (
-        select(Pot)
-        .options(
-            joinedload(Pot.host),
-            joinedload(Pot.participations).joinedload(Participation.items),
-        )
-        .where(Pot.id == pot_id)
-    )
-    pot = db.scalars(pot_stmt).unique().first()
-    if pot is None:
-        raise PotNotFound
+    pot = _load_pot(db, pot_id, users=False, items=True)
 
     if pot.host_id == user.id:
         raise CannotJoinPot("총대는 본인이 개설한 팟에 참여 신청할 수 없어요")
@@ -309,10 +310,7 @@ def join_pot(
     if pot.status != PotStatus.RECRUITING.value:
         raise CannotJoinPot("현재 모집 중인 팟이 아니에요")
 
-    deadline = pot.deadline
-    if deadline.tzinfo is None:
-        deadline = deadline.replace(tzinfo=timezone.utc)
-    if deadline <= datetime.now(timezone.utc):
+    if as_utc(pot.deadline) <= datetime.now(timezone.utc):
         raise CannotJoinPot("모집 마감 시각이 지났어요")
 
     existing = db.scalar(
@@ -446,18 +444,7 @@ def _get_pot_and_participation_for_host(
     user: User,
 ) -> tuple[Pot, Participation]:
     """팟·참여 신청 조회 후 총대 권한 및 PENDING 상태 검증"""
-    pot_stmt = (
-        select(Pot)
-        .options(
-            joinedload(Pot.host),
-            joinedload(Pot.participations).joinedload(Participation.user),
-            joinedload(Pot.participations).joinedload(Participation.items),
-        )
-        .where(Pot.id == pot_id)
-    )
-    pot = db.scalars(pot_stmt).unique().first()
-    if pot is None:
-        raise PotNotFound
+    pot = _load_pot(db, pot_id, items=True)
 
     if pot.host_id != user.id:
         raise NotPotHost
@@ -485,18 +472,7 @@ def _get_pot_and_participation_for_host(
 
 def get_pot_applications_for_host(db: Session, pot_id: int, user: User) -> Pot:
     """총대용 팟 신청 관리 데이터 조회 (총대 권한 검증 포함)"""
-    stmt = (
-        select(Pot)
-        .options(
-            joinedload(Pot.host),
-            joinedload(Pot.participations).joinedload(Participation.user),
-            joinedload(Pot.participations).joinedload(Participation.items),
-        )
-        .where(Pot.id == pot_id)
-    )
-    pot = db.scalars(stmt).unique().first()
-    if pot is None:
-        raise PotNotFound
+    pot = _load_pot(db, pot_id, items=True)
 
     if pot.host_id != user.id:
         raise NotPotHost
@@ -566,10 +542,6 @@ def reject_participation(
     return participation
 
 
-class NotParticipationOwner(Exception):
-    """해당 참여 신청의 작성자가 아님"""
-
-
 def _get_participation_for_owner_pending(
     db: Session,
     pot_id: int,
@@ -577,18 +549,7 @@ def _get_participation_for_owner_pending(
     user: User,
 ) -> tuple[Pot, Participation, User]:
     """팟·참여 신청 조회 후 신청자 본인 여부 및 PENDING 상태 검증"""
-    pot_stmt = (
-        select(Pot)
-        .options(
-            joinedload(Pot.host),
-            joinedload(Pot.participations).joinedload(Participation.user),
-            joinedload(Pot.participations).joinedload(Participation.items),
-        )
-        .where(Pot.id == pot_id)
-    )
-    pot = db.scalars(pot_stmt).unique().first()
-    if pot is None:
-        raise PotNotFound
+    pot = _load_pot(db, pot_id, items=True)
 
     part_stmt = (
         select(Participation)
@@ -638,11 +599,9 @@ def update_participation(
         # 아직 수락 대기인지 DB에서 다시 확인 (같은 순간 총대가 수락·거절했으면 수정하지 않음)
         if not _claim(db, participation, {ParticipationStatus.PENDING.value}, ParticipationStatus.PENDING.value):
             raise InvalidParticipationState("이미 처리된 신청이에요")
+        # 원장 부호: 늘면 +, 줄면 -. 더 맡길 포인트가 모자라면 InsufficientPointsError(shortage)
         if diff > 0:
-            try:
-                change_balance(db, applicant.id, -diff, LedgerType.HOLD.value, pot.id)  # 원장 부호: 늘면 +, 줄면 -
-            except InsufficientPointsError:
-                raise ValueError("보유 포인트가 부족해요")
+            change_balance(db, applicant.id, -diff, LedgerType.HOLD.value, pot.id)
         elif diff < 0:
             change_balance(db, applicant.id, -diff, LedgerType.REFUND.value, pot.id)
 
@@ -698,19 +657,10 @@ def cancel_participation(
     db.refresh(participation)
     return participation
 
+
 def arrive_pot(db: Session, pot_id: int, user: User) -> Pot:
     """총대가 주문 완료(ORDERED) 상태인 팟의 도착을 알리고 수령 확인 대기(ARRIVED)로 전환"""
-    stmt = (
-        select(Pot)
-        .options(
-            joinedload(Pot.host),
-            joinedload(Pot.participations).joinedload(Participation.user),
-        )
-        .where(Pot.id == pot_id)
-    )
-    pot = db.scalars(stmt).unique().first()
-    if pot is None:
-        raise PotNotFound
+    pot = _load_pot(db, pot_id)
 
     if pot.host_id != user.id:
         raise NotPotHost
@@ -729,21 +679,12 @@ def arrive_pot(db: Session, pot_id: int, user: User) -> Pot:
     db.refresh(pot)
     return pot
 
+
 # ---------- 주문 완료 ----------
 def order_pot(db: Session, pot_id: int, user: User) -> Pot:
     """총대가 배달앱 주문 후 주문 완료(RECRUITING → ORDERED).
     남아 있는 수락 대기(PENDING) 신청은 REFUNDED로 바꾸고 보관 포인트를 환불(REFUND +)"""
-    stmt = (
-        select(Pot)
-        .options(
-            joinedload(Pot.host),
-            joinedload(Pot.participations).joinedload(Participation.user),
-        )
-        .where(Pot.id == pot_id)
-    )
-    pot = db.scalars(stmt).unique().first()
-    if pot is None:
-        raise PotNotFound
+    pot = _load_pot(db, pot_id)
     if pot.host_id != user.id:
         raise NotPotHost
     if pot.status != PotStatus.RECRUITING.value:
@@ -768,17 +709,7 @@ def order_pot(db: Session, pot_id: int, user: User) -> Pot:
 # ---------- 수령 확인 · 자동 정산 ----------
 def confirm_receipt(db: Session, pot_id: int, user: User) -> Pot:
     """참여자가 수령 확인(ACCEPTED → CONFIRMED). 총대를 뺀 확정 참여자가 모두 확인하면 같은 트랜잭션에서 정산"""
-    stmt = (
-        select(Pot)
-        .options(
-            joinedload(Pot.host),
-            joinedload(Pot.participations).joinedload(Participation.user),
-        )
-        .where(Pot.id == pot_id)
-    )
-    pot = db.scalars(stmt).unique().first()
-    if pot is None:
-        raise PotNotFound
+    pot = _load_pot(db, pot_id)
 
     participation = next((p for p in pot.participations if p.user_id == user.id), None)
     accepted_like = {
@@ -868,17 +799,7 @@ def _settle_pot(db: Session, pot: Pot, members: list[Participation]) -> None:
 
 # ---------- 팟 취소 · 전액 환불 ----------
 def _load_pot_for_host(db: Session, pot_id: int, user: User) -> Pot:
-    stmt = (
-        select(Pot)
-        .options(
-            joinedload(Pot.host),
-            joinedload(Pot.participations).joinedload(Participation.user),
-        )
-        .where(Pot.id == pot_id)
-    )
-    pot = db.scalars(stmt).unique().first()
-    if pot is None:
-        raise PotNotFound
+    pot = _load_pot(db, pot_id)
     if pot.host_id != user.id:
         raise NotPotHost
     return pot
@@ -1009,28 +930,12 @@ def is_expired_by_deadline(pot: Pot) -> bool:
     """마감까지 목표 금액 미달로 자동 취소된 팟인지 (주문 전, 목표 달성 기록 없음, 마감 뒤에 취소)"""
     if pot.status != PotStatus.CANCELED.value or pot.ordered_at is not None or pot.recruited_at is not None:
         return False
-    deadline, changed = pot.deadline, pot.updated_at
-    if deadline.tzinfo is None:
-        deadline = deadline.replace(tzinfo=timezone.utc)
-    if changed.tzinfo is None:
-        changed = changed.replace(tzinfo=timezone.utc)
-    return changed >= deadline
+    return as_utc(pot.updated_at) >= as_utc(pot.deadline)
 
 
 # ---------- 문제 신고 · 신고 해결 ----------
 def _load_pot_for_report(db: Session, pot_id: int) -> Pot:
-    stmt = (
-        select(Pot)
-        .options(
-            joinedload(Pot.host),
-            joinedload(Pot.participations).joinedload(Participation.user),
-            joinedload(Pot.reports),
-        )
-        .where(Pot.id == pot_id)
-    )
-    pot = db.scalars(stmt).unique().first()
-    if pot is None:
-        raise PotNotFound
+    pot = _load_pot(db, pot_id, reports=True)
     return pot
 
 
@@ -1121,9 +1026,7 @@ COMMENT_MAX_LEN = 300
 
 def create_comment(db: Session, pot_id: int, user: User, content: str) -> Comment:
     """팟 상세 화면 댓글 작성 (존재하지 않는 팟 404, 공백/길이 초과 400)"""
-    pot = db.scalar(select(Pot).where(Pot.id == pot_id))
-    if pot is None:
-        raise PotNotFound
+    pot = _load_pot(db, pot_id, host=False, users=False)
 
     cleaned = (content or "").strip()
     if not (COMMENT_MIN_LEN <= len(cleaned) <= COMMENT_MAX_LEN):

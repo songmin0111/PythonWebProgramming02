@@ -7,6 +7,7 @@ from fastapi.templating import Jinja2Templates
 
 from app.core.config import get_settings
 from app.core.csrf import CSRF_COOKIE, form_token, new_cookie_value
+from app.core.timeutil import as_utc
 
 # Jinja2 기본 자동 이스케이프 ({{ }} 값, XSS 방지)
 templates = Jinja2Templates(directory="app/templates")
@@ -26,8 +27,7 @@ def points(value: int) -> str:
 
 def deadline_text(deadline: datetime) -> str:
     """마감 시각 → 마감 32분 전 / 마감 6시간 전 / 내일 마감 / 12/9 마감 (시간대 없는 값은 UTC로 간주)"""
-    if deadline.tzinfo is None:
-        deadline = deadline.replace(tzinfo=timezone.utc)
+    deadline = as_utc(deadline)
     now = datetime.now(timezone.utc)
     remain = deadline - now
     if remain <= timedelta(0):
@@ -46,9 +46,7 @@ def deadline_text(deadline: datetime) -> str:
 
 def _to_kst(value: datetime) -> datetime:
     """시간대 없는 값은 UTC로 간주 후 KST 변환"""
-    if value.tzinfo is None:
-        value = value.replace(tzinfo=timezone.utc)
-    return value.astimezone(KST)
+    return as_utc(value).astimezone(KST)
 
 
 def deadline_clock(value: datetime | None) -> str:
