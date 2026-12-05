@@ -8,7 +8,6 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
-from app.core.config import get_settings
 from app.core.csrf import verify_csrf
 from app.database import get_db
 from app.dependencies import get_current_user, require_login
@@ -23,6 +22,7 @@ from app.schemas.pots import (
     ReportForm,
 )
 from app.services import pots as pot_service
+from app.services.photos import delete_photo_file, upload_dir
 from app.templating import KST, render
 
 router = APIRouter(prefix="/pots", tags=["공동구매 팟 (화면)"])
@@ -794,10 +794,6 @@ class InvalidPhoto(Exception):
     """올릴 수 없는 사진 (확장자, 크기, 이미지 아님)"""
 
 
-def upload_dir() -> Path:
-    """참여 신청 사진 폴더. Docker에서는 UPLOAD_DIR=/data/uploads (appuser가 쓸 수 있는 볼륨)"""
-    return Path(get_settings().upload_dir) / "participations"
-
 
 def _is_image(head: bytes) -> bool:
     """파일 앞부분(매직 넘버)으로 실제 이미지인지 확인 (확장자만 바꾼 파일 차단)"""
@@ -830,8 +826,7 @@ def _save_join_photo(photo: UploadFile | None) -> str | None:
 
 def _delete_join_photo(image_path: str | None) -> None:
     """신청이 실패하면 방금 저장한 사진을 지움"""
-    if image_path:
-        (upload_dir() / Path(image_path).name).unlink(missing_ok=True)
+    delete_photo_file(image_path)
 
 
 def _render_join_page(

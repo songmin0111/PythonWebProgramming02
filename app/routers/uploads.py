@@ -6,7 +6,7 @@ from fastapi.responses import FileResponse
 
 from app.dependencies import require_login
 from app.models import User
-from app.routers.pots import upload_dir
+from app.services.photos import upload_dir
 
 router = APIRouter(tags=["공동구매 팟 (화면)"])
 
