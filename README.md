@@ -57,6 +57,16 @@ uvicorn app.main:app --reload
 
 브라우저에서 http://127.0.0.1:8000 으로 접속해요.
 
+### 쓰지 않는 신청 사진 정리
+
+DB가 가리키지 않는 참여 신청 사진(`uploads/participations/`)을 찾아요. 기본은 목록만 보여 주고, `--delete`를 붙여야 지워요. 최근 60분 이내 파일은 업로드 중일 수 있어서 빼요(`--min-age`로 변경).
+
+```bash
+python -m app.cleanup_photos            # 가상환경: 목록만 (dry-run)
+python -m app.cleanup_photos --delete   # 실제로 삭제
+docker compose exec web python -m app.cleanup_photos --delete   # Docker
+```
+
 ## 화면 스타일 (Tailwind CSS)
 
 - 원본은 `app/styles/app.css` 하나예요. Figma 색·글꼴·글자 크기·모서리 값이 `@theme` 안에 토큰으로 들어 있어요.
