@@ -5,7 +5,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.staticfiles import StaticFiles
 
 from app import models  # noqa: F401  (모델을 불러와야 Base가 표를 알아요)
-from app.database import Base, SessionLocal, engine
+from app.database import Base, SessionLocal, engine, migrate_sqlite_schema
 from app.dependencies import LoginRequired, login_required_handler
 from app.errors import register_error_pages
 from app.routers import api, auth, me, pots, uploads, wallet
@@ -15,6 +15,7 @@ from app.services.pots import expire_overdue_pots
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     Base.metadata.create_all(bind=engine)  # 서버가 켜질 때 표가 없으면 만들어요
+    migrate_sqlite_schema()
     yield
 
 
