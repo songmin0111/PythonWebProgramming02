@@ -10,7 +10,7 @@ from app.models import LedgerEntry, LedgerType, Participation, ParticipationStat
 from app.routers import wallet as wallet_router
 from app.services import wallet as wallet_service
 from tests.conftest import VALID, login, post_form, signup
-from tests.test_pots import _valid_pot_form, ensure_pot_templates  # noqa: F401 (autouse fixture)
+from tests.pot_helpers import _valid_pot_form, ensure_pot_templates  # noqa: F401 (autouse fixture)
 
 
 @pytest.fixture(autouse=True)

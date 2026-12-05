@@ -5,7 +5,7 @@ from sqlalchemy import select
 
 from app.models import OrderItem, Participation, ParticipationStatus, Pot, PotStatus, User
 from tests.conftest import login, post_form, signup
-from tests.test_pots import _valid_pot_form, ensure_pot_templates  # noqa: F401 (autouse fixture)
+from tests.pot_helpers import _valid_pot_form, ensure_pot_templates  # noqa: F401 (autouse fixture)
 
 HOST = "host1234@duksung.ac.kr"
 MEMBER = "member12@duksung.ac.kr"

@@ -6,7 +6,7 @@ from sqlalchemy import select
 from app.main import app
 from app.models import Pot
 from tests.conftest import login, post_form, signup
-from tests.test_pots import _valid_pot_form, ensure_pot_templates  # noqa: F401 (autouse fixture)
+from tests.pot_helpers import _valid_pot_form, ensure_pot_templates  # noqa: F401 (autouse fixture)
 
 
 # 처리하지 못한 오류를 흉내 내는 테스트용 주소
