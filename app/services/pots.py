@@ -25,6 +25,24 @@ from app.schemas.pots import (
     PotUpdateForm,
     ReportForm,
 )
+from app.services.wallet import InsufficientPointsError, change_balance, sync_loaded  # noqa: F401 (InsufficientPointsError는 라우터가 pot_service로 씀)
+
+
+def _claim(db: Session, obj, from_statuses: set[str], to_status: str, **values) -> bool:
+    """상태가 아직 from_statuses일 때만 to_status로 바꾸는 조건부 UPDATE (선점).
+    같은 팟·신청을 두 요청이 동시에 처리해도 한 요청만 True를 받으므로, 환불·정산이 두 번 일어나지 않음.
+    바꾼 값은 세션에 읽어 둔 객체에도 반영. 커밋은 호출한 쪽에서"""
+    model = type(obj)
+    rowcount = db.execute(
+        update(model)
+        .where(model.id == obj.id, model.status.in_(from_statuses))
+        .values(status=to_status, **values)
+        .execution_options(synchronize_session=False)
+    ).rowcount
+    if rowcount != 1:
+        return False
+    sync_loaded(db, model, obj.id, status=to_status, **values)
+    return True
 
 
 def create_pot(db: Session, host: User, data: PotCreateForm) -> Pot:
@@ -164,12 +182,6 @@ class CannotJoinPot(Exception):
     """참여 신청 불가 조건 (모집 종료·마감 경과·총대 본인·중복 신청 등)"""
 
 
-class InsufficientPointsError(Exception):
-    """보유 포인트 부족 (shortage 포함)"""
-
-    def __init__(self, shortage: int):
-        self.shortage = shortage
-        super().__init__(f"보유 포인트가 {shortage}P 부족해요")
 class InvalidPotState(Exception):
     """현재 팟 상태에서 수행할 수 없는 동작"""
 
@@ -327,14 +339,15 @@ def join_pot(
 
     try:
         if existing is not None:
-            # REJECTED 또는 CANCELED 상태인 기존 레코드를 재신청으로 갱신
+            # REJECTED·CANCELED·REFUNDED 상태인 기존 레코드를 재신청으로 갱신 (같은 재신청이 동시에 오면 하나만)
+            if not _claim(db, existing, {existing.status} - blocked_statuses, ParticipationStatus.PENDING.value):
+                raise CannotJoinPot("이미 참여 신청했거나 참여 중인 팟이에요")
             existing.items.clear()
             db.flush()
 
             existing.item_total = item_total
             existing.fee_share = None
             existing.held_amount = held_amount
-            existing.status = ParticipationStatus.PENDING.value
             existing.reject_reason = None
             existing.request_note = data.request_note
             existing.link = data.link
@@ -366,16 +379,8 @@ def join_pot(
                 )
             )
 
-        applicant.balance -= held_amount
-        db.add(
-            LedgerEntry(
-                user_id=applicant.id,
-                type=LedgerType.HOLD.value,
-                pot_id=pot.id,
-                amount=-held_amount,  # 잔액이 줄어드므로 음수
-                balance_after=applicant.balance,
-            )
-        )
+        # 잔액이 줄어드므로 음수. 동시에 다른 신청으로 잔액이 줄었으면 여기서 InsufficientPointsError
+        change_balance(db, applicant.id, -held_amount, LedgerType.HOLD.value, pot.id)
 
         db.commit()
     except Exception:
@@ -505,8 +510,8 @@ def accept_participation(
     was_goal_met = prev_total >= pot.goal_amount
 
     try:
-        participation.status = ParticipationStatus.ACCEPTED.value
-        db.flush()
+        if not _claim(db, participation, {ParticipationStatus.PENDING.value}, ParticipationStatus.ACCEPTED.value):
+            raise InvalidParticipationState("이미 처리된 신청이에요")
 
         new_total = prev_total + participation.item_total
         if not was_goal_met and new_total >= pot.goal_amount:
@@ -531,27 +536,16 @@ def reject_participation(
     """총대가 PENDING 신청을 거절(REJECTED)하고, 보류 포인트 환불 및 REFUND 원장 기록을 단일 트랜잭션 처리"""
     pot, participation = _get_pot_and_participation_for_host(db, pot_id, participation_id, user)
 
-    applicant = db.scalar(select(User).where(User.id == participation.user_id))
-    if applicant is None:
-        raise ParticipationNotFound
-
+    applicant = participation.user
     cleaned_reason = reason.strip() if reason else ""
 
     try:
-        participation.status = ParticipationStatus.REJECTED.value
-        participation.reject_reason = cleaned_reason or None
-
-        if participation.held_amount > 0:
-            applicant.balance += participation.held_amount
-            db.add(
-                LedgerEntry(
-                    user_id=applicant.id,
-                    type=LedgerType.REFUND.value,
-                    pot_id=pot.id,
-                    amount=participation.held_amount,
-                    balance_after=applicant.balance,
-                )
-            )
+        if not _claim(
+            db, participation, {ParticipationStatus.PENDING.value}, ParticipationStatus.REJECTED.value,
+            reject_reason=cleaned_reason or None,
+        ):
+            raise InvalidParticipationState("이미 처리된 신청이에요")
+        _refund(db, applicant.id, pot.id, participation.held_amount)
 
         db.commit()
     except Exception:
@@ -607,11 +601,7 @@ def _get_participation_for_owner_pending(
     if participation.status != ParticipationStatus.PENDING.value:
         raise InvalidParticipationState
 
-    applicant = db.scalar(select(User).where(User.id == participation.user_id))
-    if applicant is None:
-        raise ParticipationNotFound
-
-    return pot, participation, applicant
+    return pot, participation, participation.user
 
 
 def update_participation(
@@ -635,8 +625,16 @@ def update_participation(
     diff = new_held_amount - prev_held
 
     try:
-        if diff > 0 and applicant.balance < diff:
-            raise ValueError("보유 포인트가 부족해요")
+        # 아직 수락 대기인지 DB에서 다시 확인 (같은 순간 총대가 수락·거절했으면 수정하지 않음)
+        if not _claim(db, participation, {ParticipationStatus.PENDING.value}, ParticipationStatus.PENDING.value):
+            raise InvalidParticipationState("이미 처리된 신청이에요")
+        if diff > 0:
+            try:
+                change_balance(db, applicant.id, -diff, LedgerType.HOLD.value, pot.id)  # 원장 부호: 늘면 +, 줄면 -
+            except InsufficientPointsError:
+                raise ValueError("보유 포인트가 부족해요")
+        elif diff < 0:
+            change_balance(db, applicant.id, -diff, LedgerType.REFUND.value, pot.id)
 
         participation.items.clear()
         db.flush()
@@ -654,22 +652,6 @@ def update_participation(
         participation.held_amount = new_held_amount
         participation.request_note = data.request_note
         participation.link = data.link
-
-        if diff != 0:
-            applicant.balance -= diff
-            db.add(
-                LedgerEntry(
-                    user_id=applicant.id,
-                    type=(
-                        LedgerType.REFUND.value
-                        if diff < 0
-                        else LedgerType.HOLD.value
-                    ),
-                    pot_id=pot.id,
-                    amount=-diff,  # 원장 부호: 늘면 +, 줄면 -
-                    balance_after=applicant.balance,
-                )
-            )
 
         db.commit()
     except Exception:
@@ -692,19 +674,10 @@ def cancel_participation(
     )
 
     try:
-        participation.status = ParticipationStatus.CANCELED.value
-
-        if participation.held_amount > 0:
-            applicant.balance += participation.held_amount
-            db.add(
-                LedgerEntry(
-                    user_id=applicant.id,
-                    type=LedgerType.REFUND.value,
-                    pot_id=pot.id,
-                    amount=participation.held_amount,
-                    balance_after=applicant.balance,
-                )
-            )
+        # 두 번 눌러도 한 번만 취소·환불
+        if not _claim(db, participation, {ParticipationStatus.PENDING.value}, ParticipationStatus.CANCELED.value):
+            raise InvalidParticipationState("이미 처리된 신청이에요")
+        _refund(db, applicant.id, pot.id, participation.held_amount)
 
         db.commit()
     except Exception:
@@ -735,8 +708,8 @@ def arrive_pot(db: Session, pot_id: int, user: User) -> Pot:
         raise InvalidPotState("주문 완료 상태인 팟만 도착 알림을 보낼 수 있어요")
 
     try:
-        pot.status = PotStatus.ARRIVED.value
-        pot.arrived_at = datetime.now(timezone.utc)
+        if not _claim(db, pot, {PotStatus.ORDERED.value}, PotStatus.ARRIVED.value, arrived_at=datetime.now(timezone.utc)):
+            raise InvalidPotState("주문 완료 상태인 팟만 도착 알림을 보낼 수 있어요")
         db.commit()
     except Exception:
         db.rollback()
@@ -768,21 +741,10 @@ def order_pot(db: Session, pot_id: int, user: User) -> Pot:
         raise InvalidPotState("확정 합계가 목표 금액을 채워야 주문할 수 있어요")
 
     try:
-        for p in pot.pending:
-            p.status = ParticipationStatus.REFUNDED.value
-            if p.held_amount > 0:
-                p.user.balance += p.held_amount
-                db.add(
-                    LedgerEntry(
-                        user_id=p.user_id,
-                        type=LedgerType.REFUND.value,
-                        pot_id=pot.id,
-                        amount=p.held_amount,
-                        balance_after=p.user.balance,
-                    )
-                )
-        pot.status = PotStatus.ORDERED.value
-        pot.ordered_at = datetime.now(timezone.utc)
+        # 두 번 눌러도 한 번만 주문 완료·대기자 환불
+        if not _claim(db, pot, {PotStatus.RECRUITING.value}, PotStatus.ORDERED.value, ordered_at=datetime.now(timezone.utc)):
+            raise InvalidPotState("모집 중인 팟만 주문 완료할 수 있어요")
+        _refund_members(db, pot, {ParticipationStatus.PENDING.value})
         db.commit()
     except Exception:
         db.rollback()
@@ -826,8 +788,11 @@ def confirm_receipt(db: Session, pot_id: int, user: User) -> Pot:
         raise InvalidParticipationState("신고가 해결됐을 때 수령 확인해 주세요")
 
     try:
-        participation.status = ParticipationStatus.CONFIRMED.value
-        participation.confirmed_at = datetime.now(timezone.utc)
+        if not _claim(
+            db, participation, {ParticipationStatus.ACCEPTED.value}, ParticipationStatus.CONFIRMED.value,
+            confirmed_at=datetime.now(timezone.utc),
+        ):
+            raise InvalidParticipationState("이미 수령 확인했어요")
         _settle_if_all_confirmed(db, pot)
 
         db.commit()
@@ -835,8 +800,8 @@ def confirm_receipt(db: Session, pot_id: int, user: User) -> Pot:
         db.rollback()
         raise
 
-    db.refresh(pot)
-    return pot
+    # 다른 참여자가 같은 순간 수령 확인했으면 위에서는 그 사람이 아직 미확인으로 보였을 수 있어 DB에서 다시 확인
+    return _settle_if_ready(db, pot.id)
 
 
 def _settle_if_all_confirmed(db: Session, pot: Pot) -> None:
@@ -848,8 +813,30 @@ def _settle_if_all_confirmed(db: Session, pot: Pot) -> None:
         _settle_pot(db, pot, members)
 
 
+def _settle_if_ready(db: Session, pot_id: int) -> Pot:
+    """커밋된 최신 상태를 DB에서 다시 읽어, 처리 중인 신고가 없으면 보류를 풀고 전원 수령 확인이면 정산.
+    동시에 들어온 수령 확인·신고 해결 요청이 서로를 옛 상태로 보고 둘 다 정산을 건너뛰는 일을 막음"""
+    db.expire_all()
+    pot = _load_pot_for_report(db, pot_id)
+    if pot.status not in (PotStatus.ARRIVED.value, PotStatus.ON_HOLD.value):
+        return pot
+    try:
+        if pot.status == PotStatus.ON_HOLD.value and not pot.open_reports:
+            _claim(db, pot, {PotStatus.ON_HOLD.value}, PotStatus.ARRIVED.value)
+        _settle_if_all_confirmed(db, pot)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    db.refresh(pot)
+    return pot
+
+
 def _settle_pot(db: Session, pot: Pot, members: list[Participation]) -> None:
-    """정산: 배송비 N빵 확정, 남은 보관 포인트 환불(REFUND +), 총대 입금(SETTLE +). 커밋은 호출한 쪽에서"""
+    """정산: 배송비 N빵 확정, 남은 보관 포인트 환불(REFUND +), 총대 입금(SETTLE +). 커밋은 호출한 쪽에서.
+    도착(ARRIVED) → 정산 완료(SETTLED)를 조건부 UPDATE로 먼저 선점해서, 두 요청이 동시에 와도 한 번만 정산"""
+    if not _claim(db, pot, {PotStatus.ARRIVED.value}, PotStatus.SETTLED.value):
+        return
     fee = pot.fee_per_person  # 확정 인원(총대 포함) 기준 내림, 차액은 총대 부담
     received = 0
 
@@ -857,19 +844,7 @@ def _settle_pot(db: Session, pot: Pot, members: list[Participation]) -> None:
         p.fee_share = fee
         p.status = ParticipationStatus.SETTLED.value
         received += p.item_total + fee
-
-        refund = max(0, p.held_amount - p.item_total - fee)
-        if refund > 0:
-            p.user.balance += refund
-            db.add(
-                LedgerEntry(
-                    user_id=p.user_id,
-                    type=LedgerType.REFUND.value,
-                    pot_id=pot.id,
-                    amount=refund,
-                    balance_after=p.user.balance,
-                )
-            )
+        _refund(db, p.user_id, pot.id, max(0, p.held_amount - p.item_total - fee))
 
     for p in pot.accepted:
         if p.is_host:
@@ -877,18 +852,7 @@ def _settle_pot(db: Session, pot: Pot, members: list[Participation]) -> None:
             p.status = ParticipationStatus.SETTLED.value
 
     if received > 0:
-        pot.host.balance += received
-        db.add(
-            LedgerEntry(
-                user_id=pot.host_id,
-                type=LedgerType.SETTLE.value,
-                pot_id=pot.id,
-                amount=received,
-                balance_after=pot.host.balance,
-            )
-        )
-
-    pot.status = PotStatus.SETTLED.value
+        change_balance(db, pot.host_id, received, LedgerType.SETTLE.value, pot.id)
 
 
 # ---------- 팟 취소 · 전액 환불 ----------
@@ -909,26 +873,24 @@ def _load_pot_for_host(db: Session, pot_id: int, user: User) -> Pot:
     return pot
 
 
+def _refund(db: Session, user_id: int, pot_id: int, amount: int) -> None:
+    """보관 포인트 환불(REFUND +). 0P면 기록하지 않음. 커밋은 호출한 쪽에서"""
+    if amount > 0:
+        change_balance(db, user_id, amount, LedgerType.REFUND.value, pot_id)
+
+
 def _refund_members(db: Session, pot: Pot, statuses: set[str]) -> int:
     """총대를 뺀 참여자 중 statuses 상태인 신청의 보관 포인트를 전부 환불(REFUND +)하고 REFUNDED로 바꿈.
+    신청마다 상태를 조건부로 선점하므로, 같은 순간 참여자가 직접 취소한 신청은 다시 환불하지 않음.
     돌려준 합계를 반환. 커밋은 호출한 쪽에서"""
     total = 0
     for p in pot.participations:
         if p.is_host or p.status not in statuses:
             continue
-        p.status = ParticipationStatus.REFUNDED.value
-        if p.held_amount > 0:
-            p.user.balance += p.held_amount
-            total += p.held_amount
-            db.add(
-                LedgerEntry(
-                    user_id=p.user_id,
-                    type=LedgerType.REFUND.value,
-                    pot_id=pot.id,
-                    amount=p.held_amount,
-                    balance_after=p.user.balance,
-                )
-            )
+        if not _claim(db, p, statuses, ParticipationStatus.REFUNDED.value):
+            continue
+        _refund(db, p.user_id, pot.id, p.held_amount)
+        total += p.held_amount
     return total
 
 
@@ -945,6 +907,9 @@ def cancel_pot(db: Session, pot_id: int, user: User) -> int:
         raise InvalidPotState("주문 전(모집 중)인 팟만 취소할 수 있어요")
 
     try:
+        # 두 번 눌러도 한 번만 취소·환불
+        if not _claim(db, pot, {PotStatus.RECRUITING.value}, PotStatus.CANCELED.value):
+            raise InvalidPotState("주문 전(모집 중)인 팟만 취소할 수 있어요")
         total = _refund_members(
             db,
             pot,
@@ -953,7 +918,6 @@ def cancel_pot(db: Session, pot_id: int, user: User) -> int:
         for p in pot.participations:
             if p.is_host:
                 p.status = ParticipationStatus.CANCELED.value
-        pot.status = PotStatus.CANCELED.value
         db.commit()
     except Exception:
         db.rollback()
@@ -969,6 +933,8 @@ def refund_all_pot(db: Session, pot_id: int, user: User) -> int:
         raise InvalidPotState("정산 보류 중인 팟만 전액 환불할 수 있어요")
 
     try:
+        if not _claim(db, pot, {PotStatus.ON_HOLD.value}, PotStatus.CANCELED.value):
+            raise InvalidPotState("정산 보류 중인 팟만 전액 환불할 수 있어요")
         total = _refund_members(
             db,
             pot,
@@ -979,7 +945,6 @@ def refund_all_pot(db: Session, pot_id: int, user: User) -> int:
         for p in pot.participations:
             if p.is_host:
                 p.status = ParticipationStatus.CANCELED.value
-        pot.status = PotStatus.CANCELED.value
         db.commit()
     except Exception:
         db.rollback()
@@ -1117,15 +1082,14 @@ def resolve_report(db: Session, pot_id: int, user: User) -> Pot:
         if participation.status == ParticipationStatus.ACCEPTED.value:
             participation.status = ParticipationStatus.CONFIRMED.value
             participation.confirmed_at = datetime.now(timezone.utc)
-        if not pot.open_reports:
-            pot.status = PotStatus.ARRIVED.value
+        if not pot.open_reports and _claim(db, pot, {PotStatus.ON_HOLD.value}, PotStatus.ARRIVED.value):
             _settle_if_all_confirmed(db, pot)
         db.commit()
     except Exception:
         db.rollback()
         raise
-    db.refresh(pot)
-    return pot
+    # 다른 신고자가 같은 순간 해결 확인했으면 위에서는 그 신고가 아직 처리 중으로 보였을 수 있어 다시 확인
+    return _settle_if_ready(db, pot.id)
 
 
 def get_settle_entry(db: Session, pot_id: int, user: User) -> LedgerEntry | None:

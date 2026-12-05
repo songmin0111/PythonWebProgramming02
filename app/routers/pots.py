@@ -711,6 +711,8 @@ def edit_join(
 
     try:
         pot_service.update_participation(db, pot_id, participation.id, user, data)
+    except pot_service.InvalidParticipationState as e:
+        raise HTTPException(status_code=400, detail=str(e) or "수락 대기 중인 신청만 수정할 수 있어요")
     except ValueError as e:
         new_item_total = sum(item.qty * item.price for item in data.items)
         extra_held = max(0, participation.held_amount - participation.item_total)
