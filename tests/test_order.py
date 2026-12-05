@@ -86,3 +86,19 @@ def test_order_permissions(client, db):
     assert _order(client, 99999).status_code == 404
     login(client, email="accept01@duksung.ac.kr")
     assert _order(client, pot.id).status_code == 403
+
+
+def test_manage_shows_host_fee_with_remainder(client, db):
+    # 배송비 1,201원 ÷ 2명(총대 + 확정 1명) → 참여자 600원(내림), 총대 601원(차액 1원 포함)
+    pot = _pot(client, db)
+    pot.delivery_fee = 1201
+    pot.free_delivery_min = None
+    db.commit()
+    db.expire_all()
+    pot = db.get(Pot, pot.id)
+    assert pot.fee_per_person == 600
+    assert pot.host_fee_share == 601
+
+    page = client.get(f"/pots/{pot.id}/requests").text
+    assert "배송비 601원은 직접 결제해요" in page
+    assert "+ 배송비 600원" in page

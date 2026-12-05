@@ -30,7 +30,7 @@
   </div>
   {% endfor %}
   {% for p in pot.accepted if p.is_host %}
-  <p class="text-small text-ink-mute">총대(나)의 주문 {{ p.item_total|won }}과 배송비 {{ pot.fee_per_person|won }}은 직접 결제해요.</p>
+  <p class="text-small text-ink-mute">총대(나)의 주문 {{ p.item_total|won }}과 배송비 {{ pot.host_fee_share|won }}은 직접 결제해요.</p>
   {% endfor %}
 
   {% if pot.pending %}

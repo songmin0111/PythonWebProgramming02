@@ -225,6 +225,14 @@ class Pot(Base):
         if count <= 0:
             return self.actual_delivery_fee
         return self.actual_delivery_fee // count
+
+    @property
+    def host_fee_share(self) -> int:
+        """총대가 부담하는 배송비 (1인 분담액 + 나누어떨어지지 않는 차액)"""
+        count = len(self.accepted)
+        if count <= 0:
+            return self.actual_delivery_fee
+        return self.actual_delivery_fee - self.fee_per_person * (count - 1)
     # ---
     
 class ParticipationStatus(str, enum.Enum):
