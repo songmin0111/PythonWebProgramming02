@@ -26,6 +26,7 @@ from app.schemas.pots import (
     PotUpdateForm,
     ReportForm,
 )
+from app.services.photos import discard_photo
 from app.services.wallet import InsufficientPointsError, change_balance, sync_loaded  # noqa: F401 (InsufficientPointsError는 라우터가 pot_service로 씀)
 
 
@@ -346,6 +347,9 @@ def join_pot(
             existing.items.clear()
             db.flush()
 
+            if existing.image_path != image_path:
+                discard_photo(db, existing)  # 예전 사진은 커밋이 성공한 뒤에 삭제
+
             existing.item_total = item_total
             existing.fee_share = None
             existing.held_amount = held_amount
@@ -551,6 +555,7 @@ def reject_participation(
         ):
             raise InvalidParticipationState("이미 처리된 신청이에요")
         _refund(db, applicant.id, pot.id, participation.held_amount)
+        discard_photo(db, participation)
 
         db.commit()
     except Exception:
@@ -683,6 +688,7 @@ def cancel_participation(
         if not _claim(db, participation, {ParticipationStatus.PENDING.value}, ParticipationStatus.CANCELED.value):
             raise InvalidParticipationState("이미 처리된 신청이에요")
         _refund(db, applicant.id, pot.id, participation.held_amount)
+        discard_photo(db, participation)
 
         db.commit()
     except Exception:
@@ -885,7 +891,7 @@ def _refund(db: Session, user_id: int, pot_id: int, amount: int) -> None:
 
 
 def _refund_members(db: Session, pot: Pot, statuses: set[str]) -> int:
-    """총대를 뺀 참여자 중 statuses 상태인 신청의 보관 포인트를 전부 환불(REFUND +)하고 REFUNDED로 바꿈.
+    """총대를 뺀 참여자 중 statuses 상태인 신청의 보관 포인트를 전부 환불(REFUND +)하고 REFUNDED로 바꿈(사진도 삭제).
     신청마다 상태를 조건부로 선점하므로, 같은 순간 참여자가 직접 취소한 신청은 다시 환불하지 않음.
     돌려준 합계를 반환. 커밋은 호출한 쪽에서"""
     total = 0
@@ -895,6 +901,7 @@ def _refund_members(db: Session, pot: Pot, statuses: set[str]) -> int:
         if not _claim(db, p, statuses, ParticipationStatus.REFUNDED.value):
             continue
         _refund(db, p.user_id, pot.id, p.held_amount)
+        discard_photo(db, p)  # 환불된 신청의 사진은 더 보여 주지 않으므로 커밋 후 삭제
         total += p.held_amount
     return total
 

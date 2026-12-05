@@ -7,7 +7,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.core.config import get_settings
 from app.models import LedgerEntry, LedgerType, Participation, ParticipationStatus, Pot, PotStatus, User
-from app.routers import pots as pots_router
+from app.services import photos
 from app.services import pots as pot_service
 from tests.conftest import login, post_form, signup
 from tests.test_pots import _valid_pot_form, ensure_pot_templates  # noqa: F401 (autouse fixture)
@@ -21,7 +21,7 @@ PNG = bytes.fromhex("89504e470d0a1a0a") + b"\x00" * 32  # PNG 매직 넘버로 �
 def tmp_upload_dir(tmp_path, monkeypatch):
     """사진은 테스트용 임시 폴더에 저장"""
     fake = replace(get_settings(), upload_dir=str(tmp_path))
-    monkeypatch.setattr(pots_router, "get_settings", lambda: fake)
+    monkeypatch.setattr(photos, "get_settings", lambda: fake)
     return tmp_path
 
 
