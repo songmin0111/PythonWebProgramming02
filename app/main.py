@@ -1,13 +1,15 @@
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from app import models  # noqa: F401  (모델을 불러와야 Base가 표를 알아요)
 from app.database import Base, SessionLocal, engine, migrate_sqlite_schema
-from app.dependencies import LoginRequired, login_required_handler
+from app.dependencies import LoginRequired, get_current_user, login_required_handler
 from app.errors import register_error_pages
+from app.models import User
 from app.routers import api, auth, me, pots, uploads, wallet
 from app.services.pots import expire_overdue_pots
 
@@ -67,3 +69,8 @@ app.mount("/static", StaticFiles(directory="app/static"), name="static")
 def health():
     return {"status": "ok"}
 
+
+@app.get("/", include_in_schema=False)
+def root(user: User | None = Depends(get_current_user)):
+    """루트 주소: 로그인했으면 팟 목록, 아니면 로그인 화면으로"""
+    return RedirectResponse("/pots" if user else "/login", status_code=303)
