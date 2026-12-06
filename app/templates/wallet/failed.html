@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}결제 실패 · 덕팟{% endblock %}
+{% block content %}
+{# 33 충전 실패. order: 실패한 충전 주문 (모르면 None), message: 실패 이유 #}
+{% from "_macros.html" import row %}
+
+{% with title="충전 결과", back_url="/wallet" %}{% include "_page_header.html" %}{% endwith %}
+
+<section class="flex flex-1 flex-col items-center justify-center gap-4 px-6 pt-3 pb-2">
+  <div class="status-icon bg-primary-soft text-primary">✕</div>
+  <h1 class="text-large font-bold text-ink">결제가 완료되지 않았어요</h1>
+  <p class="text-center text-body-sm text-ink-sub">{{ message }}</p>
+
+  <div class="summary-box w-full">
+    {% if order %}{{ row("충전 금액", order.amount|won) }}{% endif %}
+    {{ row("포인트 변동", "없음") }}
+    {{ row("사용 가능", user.balance|points, "primary") }}
+  </div>
+  <p class="w-full text-small text-ink-mute">결제가 승인되지 않아 포인트는 그대로예요.</p>
+</section>
+
+<div class="flex flex-col gap-2 px-6 py-3.5">
+  <a class="cta" href="/wallet/charge">다시 결제하기</a>
+  <a class="cta-outline" href="/wallet">지갑으로 돌아가기</a>
+</div>
+{% endblock %}

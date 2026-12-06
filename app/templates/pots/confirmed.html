@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}수령 확인 완료 · 덕팟{% endblock %}
+{% block content %}
+{# 25 수령 확인 완료 (참여자). settled: 전원 확인해서 정산까지 끝났는지 #}
+{# 금액은 모두 양수 값 그대로 표시 (부호는 붙이지 않음) #}
+{% from "_macros.html" import row %}
+{% set members = pot.accepted|rejectattr("is_host")|list %}
+{% set fee = participation.fee_share if participation.fee_share is not none else pot.fee_per_person %}
+{% set refund = [participation.held_amount - participation.item_total - fee, 0]|max %}
+
+<section class="flex flex-1 flex-col items-center justify-center gap-4 px-6 pt-3 pb-2">
+  <div class="status-icon bg-success-soft text-success">✓</div>
+  <h1 class="text-large font-bold text-ink">수령 확인했어요</h1>
+  {% if settled %}
+  <p class="text-body-sm text-ink-sub">{{ members|length }}명이 모두 확인해서 {{ pot.host.nickname }}님에게 정산됐어요</p>
+  {% else %}
+  <p class="text-body-sm text-ink-sub">다른 참여자가 모두 확인하면 {{ pot.host.nickname }}님에게 정산돼요</p>
+  {% endif %}
+
+  <div class="summary-box w-full">
+    {{ row("정산된 내 주문" if settled else "내 주문", participation.item_total|points) }}
+    {{ row("배송비 분담", fee|points) }}
+    {{ row("돌려받은 보관 포인트" if settled else "돌려받을 보관 포인트", refund|points, "success") }}
+    {{ row("사용 가능", user.balance|points, "primary") }}
+  </div>
+  <p class="w-full text-small text-ink-mute">배송비는 확정 인원 {{ pot.accepted|length }}명으로 N빵하고, 남은 보관 포인트는 환불돼요.</p>
+</section>
+
+<div class="flex flex-col gap-2 px-6 py-3.5">
+  <a class="cta" href="/wallet">거래 원장 보기</a>
+  <a class="cta-outline" href="/pots">홈으로</a>
+</div>
+{% endblock %}

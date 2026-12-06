@@ -1,0 +1,15 @@
+services:
+  web:
+    build: .
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env            # SECRET_KEY 등 비밀 값은 실행 시에만 주입 (이미지 제외)
+    environment:
+      DATABASE_URL: sqlite:////data/dukpot.db   # 컨테이너 내 DB 위치 (아래 볼륨에 저장)
+      UPLOAD_DIR: /data/uploads                 # 참여 신청 사진 (appuser가 쓸 수 있는 볼륨, 재시작해도 유지)
+    volumes:
+      - dukpot-data:/data
+
+volumes:
+  dukpot-data:

@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}신청 확인 · 덕팟{% endblock %}
+{% block content %}
+{# 16 신청 확인 (수락·거절). 수락·거절 버튼은 같은 폼의 formaction으로 구분 #}
+{% from "_macros.html" import row, photo_thumb, photo_dialog %}
+
+{% with title="신청 확인", back_url="/pots/" ~ pot.id ~ "/requests" %}{% include "_page_header.html" %}{% endwith %}
+
+<form class="flex flex-1 flex-col" method="post">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <div class="flex flex-1 flex-col gap-4 px-6 pt-3 pb-2">
+    <h1 class="text-large font-bold text-ink">{{ participation.user.nickname }}님의 신청</h1>
+    <p class="text-small text-ink-sub">{{ participation.user.dorm }} · 정산 완료 {{ participation.user.settled_host_count }}회</p>
+
+    <div class="summary-box">
+      {% for item in participation.items %}
+      <div class="summary-row">
+        <span class="text-ink-sub">{{ item.name }} {{ item.qty }}개</span>
+        <span class="font-medium text-ink">{{ (item.price * item.qty)|won }}</span>
+      </div>
+      {% endfor %}
+      {% if participation.request_note %}{{ row("요청사항", participation.request_note) }}{% endif %}
+      {{ row("주문 합계", participation.item_total|won) }}
+      {{ row("보관 포인트", participation.held_amount|points, "primary") }}
+    </div>
+    {# 16 · 16-2 상품 정보: 사진(누르면 16-3 크게 보기)과 링크, 없으면 "사진 없음" · "링크를 남기지 않았어요" #}
+    <div class="flex flex-col gap-3 rounded-card bg-bg p-4">
+      <p class="text-body-sm font-medium text-ink-sub">{{ participation.user.nickname }}님이 올린 상품 정보</p>
+      <div class="flex gap-4">
+        {% if participation.image_path %}
+        {{ photo_thumb(participation.image_path, participation.user.nickname ~ "님이 올린 상품 사진", "size-26", zoom_badge=True) }}
+        {% else %}
+        <div class="flex size-26 shrink-0 items-center justify-center rounded-tag border-2 border-dashed border-line bg-white text-center text-small text-ink-mute">사진<br>없음</div>
+        {% endif %}
+        <div class="flex min-w-0 flex-1 flex-col gap-1.5">
+          <p class="text-small text-ink-sub">상품 링크</p>
+          {% if participation.link %}
+          <a class="truncate text-body font-semibold text-primary underline" href="{{ participation.link }}" target="_blank" rel="noopener noreferrer">{{ participation.link|link_text }}</a>
+          <p class="text-small text-ink-sub">눌러서 배달앱에서 가격을 확인해요</p>
+          <a class="inline-flex h-9 w-fit items-center rounded-tag border border-primary bg-white px-3.5 text-body-sm font-semibold text-primary no-underline" href="{{ participation.link }}" target="_blank" rel="noopener noreferrer">링크 열기</a>
+          {% else %}
+          <p class="text-body text-ink-mute">링크를 남기지 않았어요</p>
+          {% if not participation.image_path %}
+          <p class="text-small text-ink-sub">사진·링크는 선택이라 없어도 수락할 수 있어요. 가격은 배달앱에서 직접 확인해 주세요.</p>
+          {% endif %}
+          {% endif %}
+        </div>
+      </div>
+    </div>
+    <p class="text-small text-ink-sub">배달앱 메뉴 가격과 맞는지 확인하고 수락 여부를 골라 주세요.</p>
+
+    <p class="form-label">거절 사유 (거절할 때만)</p>
+    <div class="flex flex-wrap gap-2" role="radiogroup" aria-label="거절 사유">
+      {% for reason in reject_reasons %}
+      <label class="radio-chip">
+        <input class="sr-only" type="radio" name="reason" value="{{ reason }}">
+        <span>{{ reason }}</span>
+      </label>
+      {% endfor %}
+    </div>
+    <p class="text-small text-ink-mute">
+      수락하면 확정 합계가 {{ total_if_accepted|won }}이 돼요.{% if total_if_accepted >= pot.goal_amount %} 최소주문을 채워요.{% endif %} 거절하면 보관 포인트가 바로 환불돼요.
+    </p>
+  </div>
+
+  <div class="flex flex-col gap-2 px-6 py-3.5">
+    <button class="cta" type="submit" formaction="/pots/{{ pot.id }}/requests/{{ participation.id }}/accept">수락하기</button>
+    <button class="cta-outline cursor-pointer" type="submit" formaction="/pots/{{ pot.id }}/requests/{{ participation.id }}/reject">거절하고 환불</button>
+  </div>
+</form>
+{{ photo_dialog() }}
+{% endblock %}

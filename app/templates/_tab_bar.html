@@ -1,0 +1,11 @@
+{# 하단 탭 바. active_tab: "home" · "new" · "wallet" · "me". 아이콘 파일: static/img/icon-{키}.svg #}
+{% set tabs = [("home", "홈", "/pots"), ("new", "팟 만들기", "/pots/new"), ("wallet", "지갑", "/wallet"), ("me", "마이", "/me")] %}
+<nav class="sticky bottom-0 mt-auto flex h-18 border-t border-line bg-white px-3 pt-2.5 pb-4.5" aria-label="하단 메뉴">
+  {% for key, label, href in tabs %}
+  <a class="flex flex-1 flex-col items-center gap-1 text-small no-underline {{ 'font-bold text-primary' if active_tab == key else 'font-medium text-ink-mute' }}"
+     href="{{ href }}" {% if active_tab == key %}aria-current="page"{% endif %}>
+    <span class="tab-icon" style="--icon: url('{{ url_for('static', path='img/icon-' ~ key ~ '.svg') }}')" aria-hidden="true"></span>
+    <span>{{ label }}</span>
+  </a>
+  {% endfor %}
+</nav>

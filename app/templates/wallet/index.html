@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}지갑 · 덕팟{% endblock %}
+{% block body_class %}bg-bg{% endblock %}
+{% block content %}
+{# 29 지갑. entries: 내 원장(최신순), held_total: 팟에 맡긴 포인트(아직 정산·환불 전), type: 필터("" · HOLD · SETTLE · REFUND) #}
+{% set filters = [("", "전체"), ("HOLD", "보관"), ("SETTLE", "정산"), ("REFUND", "환불")] %}
+{# 원장 종류별 제목 뒤 글자 · 부제 #}
+{% set labels = {
+  "HOLD": ("참여", "팟에 맡김"),
+  "SETTLE": ("정산", "총대 정산 받음"),
+  "REFUND": ("환불", "맡긴 포인트 환불"),
+  "SIGNUP": ("가입 축하 포인트", "자동 지급"),
+  "CHARGE": ("포인트 충전", "토스 테스트 결제"),
+} %}
+
+<header class="flex items-center px-6 py-3.5">
+  <h1 class="text-heading font-bold text-ink">지갑</h1>
+</header>
+
+<section class="flex flex-1 flex-col gap-4 px-6 pt-3 pb-6">
+  <div class="flex flex-col gap-3 rounded-[24px] bg-primary p-5 text-white">
+    <p class="text-caption font-medium">사용 가능</p>
+    <p class="text-[32px] font-bold">{{ user.balance|points }}</p>
+    <p class="rounded-input bg-black/25 px-4 py-2 text-caption font-semibold">팟에 맡긴 포인트&nbsp; {{ held_total|points }}</p>
+    <a class="inline-flex h-9 w-fit items-center rounded-full bg-accent px-4 text-body-sm font-bold text-ink no-underline" href="/wallet/charge">+ 충전</a>
+  </div>
+  <p class="text-small text-ink-sub">실제 돈이 아닌 연습용 가상 포인트예요</p>
+
+  <nav class="flex gap-2" aria-label="거래 종류">
+    {% for key, label in filters %}
+    <a class="filter-chip-line" href="/wallet{{ '?type=' ~ key if key }}" {% if type == key %}aria-current="true"{% endif %}>{{ label }}</a>
+    {% endfor %}
+  </nav>
+
+  {% if entries %}
+  <ul class="flex flex-col gap-5 rounded-card bg-white px-4 py-4">
+    {% for e in entries %}
+    {% set suffix, sub = labels.get(e.type, (e.type, "")) %}
+    {% set title = (e.pot.title ~ " " ~ suffix) if e.pot and e.type in ["HOLD", "SETTLE", "REFUND"] else suffix %}
+    <li class="flex items-start justify-between gap-3">
+      <div class="min-w-0">
+        <p class="truncate text-body font-semibold text-ink">{{ title }}</p>
+        <p class="text-small text-ink-mute">{{ e.created_at|month_day }} · {{ sub }}</p>
+      </div>
+      <div class="shrink-0 text-right">
+        <p class="text-body font-bold {{ 'text-success' if e.amount > 0 else 'text-ink' }}">{{ '+' if e.amount > 0 else '-' if e.amount < 0 }}{{ (e.amount|abs)|points }}</p>
+        <p class="text-small text-ink-mute">잔액 {{ e.balance_after|points }}</p>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="pt-10 text-center text-body-sm text-ink-sub">아직 거래 내역이 없어요</p>
+  {% endif %}
+</section>
+{% include "_tab_bar.html" %}
+{% endblock %}

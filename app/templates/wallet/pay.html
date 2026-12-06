@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}결제하기 · 덕팟{% endblock %}
+{% block content %}
+{# 31 토스 결제창 (테스트). order: 충전 주문, toss_client_key: 결제위젯 클라이언트 키, success_url · fail_url: 결제 후 돌아올 주소 #}
+{% with title="결제하기", back_url="/wallet/charge" %}{% include "_page_header.html" %}{% endwith %}
+
+<section class="flex flex-1 flex-col gap-4 px-6 pt-3 pb-6"
+         data-toss-widget
+         data-client-key="{{ toss_client_key }}"
+         data-amount="{{ order.amount }}"
+         data-order-id="{{ order.order_id }}"
+         data-order-name="덕팟 포인트 {{ order.amount|points }}"
+         data-success-url="{{ success_url }}"
+         data-fail-url="{{ fail_url }}">
+  <h1 class="text-lead font-bold text-ink">토스페이먼츠 결제창 (테스트)</h1>
+  <div class="summary-box">
+    <div class="summary-row"><span class="text-ink-sub">상품</span><span class="font-medium text-ink">덕팟 포인트 {{ order.amount|points }}</span></div>
+    <div class="summary-row gap-3"><span class="shrink-0 text-ink-sub">주문번호</span><span class="truncate font-medium text-ink">{{ order.order_id }}</span></div>
+    <div class="summary-row"><span class="text-ink-sub">결제 금액</span><span class="font-bold text-primary">{{ order.amount|won }}</span></div>
+  </div>
+
+  <div id="payment-method"></div>
+  <div id="agreement"></div>
+  <p class="error-text hidden" role="alert" data-toss-error></p>
+  <p class="text-small text-ink-mute">토스페이먼츠가 제공하는 외부 결제창이에요. 테스트 키를 쓰기 때문에 실제 돈은 빠져나가지 않아요.</p>
+</section>
+
+<div class="flex flex-col gap-2 px-6 py-3.5">
+  <button class="cta" type="button" disabled aria-disabled="true" data-toss-pay>{{ order.amount|won }} 결제하기</button>
+  <a class="cta-outline" href="{{ fail_url }}&message={{ '결제를 취소했어요'|urlencode }}">결제 취소</a>
+</div>
+<script src="https://js.tosspayments.com/v2/standard" defer></script>
+{% endblock %}

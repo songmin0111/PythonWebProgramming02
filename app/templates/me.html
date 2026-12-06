@@ -1,0 +1,124 @@
+{% extends "base.html" %}
+{% block title %}마이 · 덕팟{% endblock %}
+{% block body_class %}bg-bg{% endblock %}
+{% block content %}
+{# 34 참여 중 · 35 내가 연 팟 · 36 완료 내역.
+   tab: "joined" · "hosted" · "done", counts: {joined, settled, refunded},
+   participations: 내 신청 목록 (joined·done 탭), pots: 내가 연 팟 (hosted 탭), host_received(pot): 총대가 받은 정산 포인트,
+   counts.pending_requests: 내가 연 팟에 들어온 수락 대기 신청 수 (내가 연 팟 탭 칩에 표시) #}
+{% set tabs = [("joined", "참여 중"), ("hosted", "내가 연 팟"), ("done", "완료")] %}
+
+{# 카드 한 장. label: 오른쪽 위 상태 문구, amount: 굵은 금액 줄, href: 누르면 갈 화면
+   manage: 총대 카드면 맨 아래에 "신청 관리" 줄 (수락 대기 신청이 있으면 건수 표시) #}
+{% macro card(pot, label, amount, href, manage=False) %}
+<a class="flex flex-col gap-2 rounded-card bg-white px-4 py-4 text-ink no-underline" href="{{ href }}">
+  <div class="flex items-center justify-between gap-2">
+    <span class="rounded-tag bg-primary-soft px-2.5 py-1 text-small font-medium text-primary">{{ pot.category }}</span>
+    <span class="text-small font-semibold text-primary">{{ label }}</span>
+  </div>
+  <p class="text-lead font-bold">{{ pot.title }}</p>
+  <p class="text-small text-ink-sub">{{ pot.pickup_place }} 수령</p>
+  <div class="flex items-end justify-between">
+    <span class="text-lead font-bold">{{ amount }}</span>
+    <span class="text-small text-ink-sub">신청 {{ pot.applicant_count }}명</span>
+  </div>
+  <div class="h-1.5 overflow-hidden rounded-full bg-line">
+    {# 채움 너비는 값마다 달라서 style로 지정 #}
+    <div class="h-1.5 rounded-full bg-primary" style="width: {{ pot.progress_percent }}%"></div>
+  </div>
+  {% if manage %}
+  {% set waiting = pot.pending|length %}
+  <span class="mt-1 flex h-10 items-center justify-center gap-1.5 rounded-cta border border-line text-body-sm font-semibold text-primary">
+    신청 관리
+    {% if waiting %}<span class="rounded-full bg-primary px-2 py-0.5 text-small font-bold text-white">대기 {{ waiting }}건</span>{% endif %}
+  </span>
+  {% endif %}
+</a>
+{% endmacro %}
+
+<header class="flex items-center px-6 py-3.5">
+  <h1 class="text-heading font-bold text-ink">마이</h1>
+</header>
+
+<section class="flex flex-1 flex-col gap-4 px-6 pt-3 pb-6">
+  <div class="flex items-center gap-3.5">
+    <span class="flex size-14 items-center justify-center rounded-full bg-primary-soft text-lead font-bold text-primary" aria-hidden="true">{{ user.nickname[:1] }}</span>
+    <div class="flex flex-col gap-0.5">
+      <p class="text-large font-bold text-ink">{{ user.nickname }}</p>
+      <div class="text-caption text-ink-sub">{{ user.dorm }} · {% include "_logout_form.html" %}</div>
+    </div>
+  </div>
+
+  <dl class="grid grid-cols-3 gap-2">
+    {% for key, label in [("joined", "참여 중"), ("settled", "정산 완료"), ("refunded", "환불")] %}
+    <div class="flex flex-col-reverse items-center rounded-card bg-white px-1 py-3">
+      <dt class="text-small font-medium text-ink-sub">{{ label }}</dt>
+      <dd class="text-headline font-bold text-primary">{{ counts[key] }}</dd>
+    </div>
+    {% endfor %}
+  </dl>
+
+  <nav class="flex gap-2" aria-label="마이 목록">
+    {% for key, label in tabs %}
+    <a class="filter-chip-line" href="/me?tab={{ key }}" {% if tab == key %}aria-current="true"{% endif %}>{{ label }}{% if key == "hosted" and counts.pending_requests %} <span class="ml-0.5 inline-flex size-4.5 items-center justify-center rounded-full bg-primary align-middle text-[11px] font-bold text-white" aria-label="수락 대기 신청 {{ counts.pending_requests }}건">{{ counts.pending_requests }}</span>{% endif %}</a>
+    {% endfor %}
+  </nav>
+
+  {% if tab == "joined" %}
+    {% for p in participations %}
+      {% set pot = p.pot %}
+      {% if p.status == "PENDING" %}
+        {{ card(pot, "수락 대기", p.held_amount|points ~ " 맡김", "/pots/" ~ pot.id ~ "/joined") }}
+      {% elif p.status == "CONFIRMED" %}
+        {{ card(pot, "정산 대기", p.held_amount|points ~ " 맡김", "/pots/" ~ pot.id ~ "/confirmed") }}
+      {% elif pot.status == "ARRIVED" %}
+        {{ card(pot, "수령 확인 필요", p.held_amount|points ~ " 맡김", "/pots/" ~ pot.id ~ "/progress") }}
+      {% elif pot.status == "ON_HOLD" %}
+        {{ card(pot, "정산 보류", p.held_amount|points ~ " 맡김", "/pots/" ~ pot.id ~ "/progress") }}
+      {% elif pot.status == "ORDERED" %}
+        {{ card(pot, "주문 완료", p.held_amount|points ~ " 맡김", "/pots/" ~ pot.id ~ "/joined") }}
+      {% else %}
+        {{ card(pot, pot.deadline|deadline_text, p.held_amount|points ~ " 맡김", "/pots/" ~ pot.id ~ "/joined") }}
+      {% endif %}
+    {% else %}
+      <p class="pt-10 text-center text-body-sm text-ink-sub">참여 중인 팟이 없어요</p>
+      <a class="cta-outline" href="/pots">팟 둘러보기</a>
+    {% endfor %}
+
+  {% elif tab == "hosted" %}
+    {% set labels = {"ORDERED": "주문 완료", "ARRIVED": "수령 확인 대기", "ON_HOLD": "정산 보류", "SETTLED": "정산 완료", "CANCELED": "취소됨"} %}
+    {% for pot in pots %}
+      {% if pot.status == "SETTLED" %}
+        {% set amount = "+" ~ (host_received(pot)|points) ~ " 받음" %}
+      {% elif pot.status == "CANCELED" %}
+        {% set amount = "팟 취소" %}
+      {% else %}
+        {% set amount = pot.accepted_total|won ~ " 모임" %}
+      {% endif %}
+      {{ card(pot, labels.get(pot.status) or pot.deadline|deadline_text, amount, "/pots/" ~ pot.id ~ "/requests", manage=pot.status not in ["SETTLED", "CANCELED"]) }}
+    {% else %}
+      <p class="pt-10 text-center text-body-sm text-ink-sub">아직 연 팟이 없어요</p>
+      <a class="cta-outline" href="/pots/new">직접 팟 열기</a>
+    {% endfor %}
+
+  {% else %}
+    {% for p in participations %}
+      {% set pot = p.pot %}
+      {% if p.is_host and pot.status == "SETTLED" %}
+        {{ card(pot, "정산 완료", "+" ~ (host_received(pot)|points) ~ " 받음", "/pots/" ~ pot.id ~ "/settled") }}
+      {% elif p.is_host %}
+        {{ card(pot, "취소됨", "팟 취소", "/pots/" ~ pot.id ~ "/canceled") }}
+      {% elif p.status == "SETTLED" %}
+        {{ card(pot, "정산 완료", (p.item_total + (p.fee_share or 0))|points ~ " 결제", "/pots/" ~ pot.id ~ "/confirmed") }}
+      {% elif p.status == "REJECTED" %}
+        {{ card(pot, "거절 · 환불됨", p.held_amount|points ~ " 환불", "/pots/" ~ pot.id ~ "/joined") }}
+      {% else %}
+        {{ card(pot, "취소 · 환불됨", p.held_amount|points ~ " 환불", "/pots/" ~ pot.id ~ "/canceled") }}
+      {% endif %}
+    {% else %}
+      <p class="pt-10 text-center text-body-sm text-ink-sub">아직 끝난 팟이 없어요</p>
+    {% endfor %}
+  {% endif %}
+</section>
+{% include "_tab_bar.html" %}
+{% endblock %}

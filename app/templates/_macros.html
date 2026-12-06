@@ -1,0 +1,48 @@
+{# 요약 박스 한 줄. tone: "" / "primary" / "success" #}
+{% macro row(label, value, tone="") %}
+<div class="summary-row">
+  <span class="text-ink-sub">{{ label }}</span>
+  <span class="{{ 'font-bold text-primary' if tone == 'primary' else 'font-bold text-success' if tone == 'success' else 'font-medium text-ink' }}">{{ value }}</span>
+</div>
+{% endmacro %}
+
+{# 내 주문 한 줄 (메뉴 이름 + 금액) #}
+{% macro item_row(name="", price="", name_placeholder="메뉴 이름") %}
+<div class="flex gap-2">
+  <input class="input-compact min-w-0 flex-1" name="item_name" value="{{ name }}" placeholder="{{ name_placeholder or '메뉴 이름' }}" aria-label="메뉴 이름">
+  <input class="input-compact w-27.5" name="item_price" inputmode="numeric" pattern="[0-9]*" autocomplete="off" value="{{ price }}" placeholder="금액" aria-label="금액">
+  <input type="hidden" name="item_qty" value="1">
+</div>
+{% endmacro %}
+
+{# 진행 단계 한 줄. state: "done" / "current" / "todo" #}
+{% macro step(no, label, state, right="") %}
+<div class="flex items-center gap-3">
+  <span class="flex size-6 shrink-0 items-center justify-center rounded-full text-small font-bold {{ 'bg-primary text-white' if state == 'done' else 'bg-accent text-ink' if state == 'current' else 'bg-line text-ink' }}">{{ '✓' if state == 'done' else no }}</span>
+  <span class="min-w-0 flex-1 text-body-sm {{ 'font-bold text-ink' if state == 'current' else 'font-medium text-ink' if state == 'done' else 'font-medium text-ink-mute' }}">{{ label }}</span>
+  <span class="text-caption font-semibold {{ 'text-primary' if state == 'current' else 'text-ink-sub' }}">{{ right }}</span>
+</div>
+{% endmacro %}
+
+{# 상품 사진 썸네일. 누르면 photo_dialog()로 크게 보기. size: Tailwind 크기 클래스, zoom_badge: 오른쪽 아래 "확대" 표시 #}
+{% macro photo_thumb(src, caption, size="size-10", zoom_badge=False) %}
+<button class="relative {{ size }} shrink-0 cursor-pointer overflow-hidden rounded-tag bg-primary-soft p-0 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-ink" type="button"
+  data-photo-open="{{ src }}" data-photo-caption="{{ caption }}" aria-label="{{ caption }} 크게 보기">
+  <img class="size-full object-cover" src="{{ src }}" alt="" loading="lazy">
+  {% if zoom_badge %}<span class="absolute right-1.5 bottom-1.5 rounded-full bg-black/70 px-1.5 py-0.5 text-small font-medium text-white">확대</span>{% endif %}
+</button>
+{% endmacro %}
+
+{# 사진 크게 보기 창 (페이지에 하나만). 닫기 버튼이나 사진 밖을 누르면 닫힘 #}
+{% macro photo_dialog() %}
+<dialog class="m-auto w-[calc(100%-48px)] max-w-[342px] overflow-visible bg-transparent p-0 backdrop:bg-black/80" data-photo-dialog>
+  <div class="flex flex-col gap-2">
+    <form class="flex justify-end" method="dialog">
+      <button class="cursor-pointer bg-transparent px-1 py-2 text-body font-semibold text-white" type="submit">닫기</button>
+    </form>
+    <img class="max-h-[70vh] w-full rounded-card bg-primary-soft object-contain" src="" alt="" data-photo-image>
+    <p class="text-body font-semibold text-white" data-photo-title></p>
+    <p class="text-small text-white/80">사진 밖을 누르면 닫혀요.</p>
+  </div>
+</dialog>
+{% endmacro %}

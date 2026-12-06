@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}신청 취소 · 덕팟{% endblock %}
+{% block content %}
+{# 13 신청 취소 확인. 변수: pot, participation #}
+{% from "_macros.html" import row %}
+
+{% with title="신청 취소", back_url="/pots/" ~ pot.id ~ "/joined" %}{% include "_page_header.html" %}{% endwith %}
+
+<section class="flex flex-1 flex-col gap-4 px-6 pt-3 pb-2">
+  <h1 class="text-large font-bold text-ink">신청을 취소할까요?</h1>
+  <p class="text-caption text-ink-sub">총대가 수락하기 전에만 취소할 수 있어요</p>
+  <div class="summary-box">
+    {{ row("팟", pot.title) }}
+    {{ row("내 주문", participation.item_total|won) }}
+    {{ row("환불될 포인트", participation.held_amount|points, "success") }}
+  </div>
+</section>
+
+<div class="flex flex-col gap-2 px-6 py-3.5">
+  {# [feat/#28] 다른 팀원 작성 템플릿(leave.html)이지만, 수정 버튼도 취소 버튼과 같은 와인색(.cta) 버튼으로 맞추기 위해 GET 폼+submit 버튼으로 구성 #}
+  <form method="get" action="/pots/{{ pot.id }}/join/edit">
+    <button class="cta" type="submit">신청 내용 수정하기</button>
+  </form>
+  <form method="post" action="/pots/{{ pot.id }}/leave">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button class="cta" type="submit">신청 취소하고 환불받기</button>
+  </form>
+  <a class="cta-outline" href="/pots/{{ pot.id }}/joined">돌아가기</a>
+</div>
+{% endblock %}

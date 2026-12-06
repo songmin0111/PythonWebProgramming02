@@ -1,0 +1,176 @@
+/* 덕팟 Tailwind 입력 파일
+   - Tailwind CLI가 읽어 app/static/dist/app.css 생성 (직접 수정하는 파일은 이 파일)
+   - 생성된 CSS는 git 제외, Docker 빌드 때 재생성 */
+@import "tailwindcss";
+
+/* 클래스 탐색 대상: Jinja 템플릿, JS */
+@source "../templates";
+@source "../static/app.js";
+
+/* ---------- 디자인 토큰 (Figma 변수) ----------
+   토큰 이름이 곧 클래스 이름
+   예) --color-primary → bg-primary, text-primary / --radius-input → rounded-input
+   간격은 Tailwind 기본 4px 단위 (p-6 = 24px, gap-4 = 16px) */
+@theme {
+  /* 색 */
+  --color-primary: #9b1d4f;
+  --color-ink: #1b1519;
+  --color-ink-sub: #6f656a;
+  --color-line: #eee7ea;
+  --color-bg: #f8f5f6;
+  --color-accent-soft: #fff4d1;
+  --color-accent: #ffc72c;       /* 진행 막대 채움 */
+  --color-primary-soft: #fbeaf1;
+  --color-ink-mute: #a89fa3;
+  --color-success: #16805a;      /* 모집 완료, 주문 확정 */
+  --color-success-soft: #e4f5ee;
+
+  /* 글꼴: Pretendard (base.html에서 CDN 로드) */
+  --font-sans: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+
+  /* 글자 크기 (Figma 텍스트 스타일), 줄 높이 1.4 통일 */
+  --text-small: 12px;        /* 태그, 카드 보조 글, 탭 라벨 */
+  --text-small--line-height: 1.4;
+  --text-caption: 13px;      /* 라벨, 오류, 칩 */
+  --text-caption--line-height: 1.4;
+  --text-body-sm: 14px;      /* 작은 링크 */
+  --text-body-sm--line-height: 1.4;
+  --text-body: 15px;         /* 입력 칸, 안내 제목 */
+  --text-body--line-height: 1.4;
+  --text-lead: 16px;         /* 버튼, 부제 */
+  --text-lead--line-height: 1.4;
+  --text-subtitle: 18px;     /* 홈 인사말 */
+  --text-subtitle--line-height: 1.4;
+  --text-heading: 19px;      /* 상단바 제목 */
+  --text-heading--line-height: 1.4;
+  --text-large: 20px;        /* 상세 금액, 강조 숫자 */
+  --text-large--line-height: 1.4;
+  --text-icon: 22px;         /* 상단바 ← 아이콘 */
+  --text-icon--line-height: 1.4;
+  --text-headline: 22px;     /* 홈 로고, 빈 화면 제목 */
+  --text-headline--line-height: 1.4;
+  --text-title: 26px;        /* 화면 큰 제목 */
+  --text-title--line-height: 1.4;
+  --text-display: 40px;      /* 로그인 로고 글자 */
+  --text-display--line-height: 1.4;
+
+  /* 모서리 */
+  --radius-search: 10px;
+  --radius-input: 14px;
+  --radius-button: 16px;
+  --radius-card: 16px;
+  --radius-tag: 12px;
+  --radius-cta: 12px;
+
+  /* 화면 폭: 모바일 390px 기준 (max-w-mobile) */
+  --container-mobile: 390px;
+}
+
+/* ---------- 기본값 ---------- */
+@layer base {
+  body {
+    @apply font-sans text-ink bg-white leading-[1.4] antialiased;
+  }
+}
+
+/* ---------- 공통 부품 ----------
+   여러 화면에서 반복되는 클래스 묶음만 정의, 화면 배치는 템플릿에 직접 작성 */
+@layer components {
+  /* 라벨 + 입력 칸 묶음 */
+  .field { @apply flex w-full flex-col gap-2; }
+  .field-label { @apply text-caption font-semibold text-ink; }
+
+  /* 입력 칸 (높이 50px), 오류 시 .invalid 추가 */
+  .input {
+    @apply h-12.5 w-full rounded-input border border-line bg-white px-4 text-body text-ink outline-none;
+    @apply placeholder:text-ink-sub focus:border-primary;
+  }
+  .input.invalid { @apply border-primary; }
+
+  /* 작은 입력 칸 (높이 48px, 팟 만들기 폼), 오류 시 .invalid 추가 */
+  .input-compact {
+    @apply h-12 w-full rounded-search border border-line bg-white px-3.5 text-body text-ink outline-none;
+    @apply placeholder:text-ink-mute focus:border-primary read-only:bg-bg read-only:text-ink-mute;
+  }
+  .input-compact.invalid { @apply border-primary; }
+
+  /* 작은 입력 칸 라벨 */
+  .form-label { @apply text-caption font-medium text-ink-sub; }
+
+  /* 라디오 칩 (구조: label.radio-chip > input.sr-only + 글자) */
+  .radio-chip {
+    @apply inline-flex cursor-pointer items-center rounded-button border border-line bg-white px-3.5 py-1.75 text-body-sm text-ink-sub;
+    @apply has-[:checked]:border-primary has-[:checked]:bg-primary has-[:checked]:text-white;
+    @apply has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary;
+  }
+
+  /* 하단 고정 행동 버튼 (높이 52px) */
+  .cta {
+    @apply flex h-13 w-full cursor-pointer items-center justify-center rounded-cta border-0 bg-primary text-lead font-semibold text-white no-underline;
+    @apply focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-ink;
+  }
+  .cta[aria-disabled="true"] { @apply pointer-events-none bg-line text-ink-mute; }
+
+  /* 보조 행동 버튼 (높이 48px, 흰 바탕 + 테두리, 링크로 사용) */
+  .cta-outline {
+    @apply flex h-12 w-full cursor-pointer items-center justify-center rounded-cta border border-line bg-white text-lead font-semibold text-primary no-underline;
+    @apply focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-ink;
+  }
+
+  /* 작은 버튼 (높이 40px, 줄 안에서 나눠 차지), 수락 등 */
+  .btn-compact {
+    @apply flex h-10 flex-1 cursor-pointer items-center justify-center rounded-cta border-0 bg-primary text-body-sm font-semibold text-white;
+    @apply focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-ink;
+  }
+
+  /* 작은 보조 버튼 (흰 바탕 + 테두리, 링크로도 사용), 거절 등 */
+  .btn-compact-outline {
+    @apply flex h-10 flex-1 cursor-pointer items-center justify-center rounded-cta border border-line bg-white text-body-sm font-semibold text-primary no-underline;
+    @apply focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-ink;
+  }
+
+  /* 요약 박스 (라벨-값 줄 묶음), 줄은 .summary-row */
+  .summary-box { @apply flex flex-col gap-2 rounded-card bg-bg p-4 text-body-sm; }
+  .summary-row { @apply flex justify-between; }
+
+  /* 결과 화면 상태 아이콘 (원형 80px), 색은 템플릿에서 지정 */
+  .status-icon { @apply flex size-20 items-center justify-center rounded-full text-[36px] font-bold; }
+
+  /* 오류 문구 */
+  .error-text { @apply text-caption font-semibold text-primary; }
+
+  /* 기본 버튼 (높이 54px, 전체 폭) */
+  .btn-primary {
+    @apply h-13.5 w-full cursor-pointer rounded-button border-0 bg-primary text-lead font-bold text-white;
+    @apply focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-ink;
+  }
+
+  /* 텍스트 버튼 (로그아웃 등) */
+  .btn-link { @apply cursor-pointer border-0 bg-transparent p-0 text-body-sm font-semibold text-primary; }
+
+  /* 선택 칩 (라디오 구조: label.chip > input.sr-only + span) */
+  .chip > span {
+    @apply inline-block cursor-pointer rounded-full border border-line bg-white px-3.5 py-2 text-caption font-semibold text-ink-sub;
+  }
+  .chip > input:checked + span { @apply border-ink bg-ink text-white; }
+  .chip > input:focus-visible + span { @apply outline-2 outline-offset-2 outline-primary; }
+
+  /* 카테고리 필터 칩 (홈). 선택된 칩에 aria-current="true" */
+  .filter-chip {
+    @apply inline-block whitespace-nowrap rounded-card bg-bg px-3.5 py-1.75 text-caption font-medium text-ink-sub no-underline;
+  }
+  .filter-chip[aria-current="true"] { @apply bg-primary text-white; }
+
+  /* 카테고리 필터 칩 (검색 화면): 흰 바탕 + 테두리 */
+  .filter-chip-line {
+    @apply inline-block whitespace-nowrap rounded-full border border-line bg-white px-3.5 py-2 text-caption font-semibold text-ink-sub no-underline;
+  }
+  .filter-chip-line[aria-current="true"] { @apply border-ink bg-ink text-white; }
+
+  /* 하단 탭 아이콘: SVG 모양을 마스크로 쓰고 글자 색을 따라감. style="--icon: url(...)" 로 파일 지정 */
+  .tab-icon {
+    @apply size-6 bg-current;
+    -webkit-mask: var(--icon) center / contain no-repeat;
+    mask: var(--icon) center / contain no-repeat;
+  }
+}
