@@ -81,7 +81,8 @@ EDIT_ONLY_RECRUITING = "모집 중인 팟만 수정할 수 있어요"
 
 
 def update_pot(db: Session, pot: Pot, user: User, data: PotUpdateForm) -> Pot:
-    """총대 본인의 팟 정보 수정 (모집 중일 때만, 참여 신청이 존재하면 금액 관련 필드는 수정 제한)"""
+    """총대 본인의 팟 정보 수정 (모집 중일 때만, 참여 신청이 존재하면 금액 관련 필드는 수정 제한).
+    총대 본인 메뉴는 참여 신청이 있어도 수정 가능 (총대는 포인트를 보관하지 않아 다른 사람 돈에 영향 없음)"""
     if pot.host_id != user.id:
         raise NotPotHost
     if pot.status != PotStatus.RECRUITING.value:
@@ -99,9 +100,33 @@ def update_pot(db: Session, pot: Pot, user: User, data: PotUpdateForm) -> Pot:
         pot.delivery_fee = data.delivery_fee
         pot.free_delivery_min = data.free_delivery_min
 
-    db.commit()
+    try:
+        if data.items is not None:
+            _replace_host_items(db, pot, data.items)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
     db.refresh(pot)
     return pot
+
+
+def _replace_host_items(db: Session, pot: Pot, items) -> None:
+    """총대 본인의 주문 항목을 새 목록으로 바꾸고 합계 갱신. 커밋은 호출한 쪽에서"""
+    # 아직 모집 중인지 DB에서 다시 확인 (같은 순간 주문·취소됐으면 수정하지 않음)
+    if not _claim(db, pot, {PotStatus.RECRUITING.value}, PotStatus.RECRUITING.value):
+        raise InvalidPotState(EDIT_ONLY_RECRUITING)
+
+    host_part = next(p for p in pot.participations if p.user_id == pot.host_id)
+    host_part.items.clear()
+    db.flush()
+    for item in items:
+        host_part.items.append(OrderItem(name=item.name, qty=item.qty, price=item.price))
+    host_part.item_total = sum(item.qty * item.price for item in items)
+
+    # 바뀐 메뉴로 목표 금액을 처음 채우면 모집 완료 시각 기록
+    if pot.recruited_at is None and pot.accepted_total >= pot.goal_amount:
+        pot.recruited_at = datetime.now(timezone.utc)
 
 
 def arrive_pot(db: Session, pot_id: int, user: User) -> Pot:

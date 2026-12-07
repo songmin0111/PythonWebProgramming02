@@ -195,6 +195,7 @@ class PotUpdateForm(BaseModel):
     free_delivery_min: int | None = None
     pickup_place: str
     deadline: datetime
+    items: list[OrderItemInput] | None = None  # 총대 본인 메뉴. None이면 기존 메뉴 유지
 
     @field_validator("title")
     @classmethod
@@ -270,6 +271,13 @@ class PotUpdateForm(BaseModel):
         v = v.astimezone(timezone.utc)
         if v <= datetime.now(timezone.utc):
             raise ValueError("마감 시각은 현재 시각보다 이후여야 해요")
+        return v
+
+    @field_validator("items")
+    @classmethod
+    def _items(cls, v: list[OrderItemInput] | None) -> list[OrderItemInput] | None:
+        if v is not None and not v:
+            raise ValueError("총대 본인의 주문 항목을 1개 이상 입력해 주세요")
         return v
 
     @model_validator(mode="after")
