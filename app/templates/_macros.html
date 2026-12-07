@@ -7,11 +7,11 @@
 {% endmacro %}
 
 {# 내 주문 한 줄 (메뉴 이름 + 금액) #}
-{% macro item_row(name="", price="", name_placeholder="메뉴 이름") %}
+{% macro item_row(name="", price="", name_placeholder="메뉴 이름", qty=1) %}
 <div class="flex gap-2">
   <input class="input-compact min-w-0 flex-1" name="item_name" value="{{ name }}" placeholder="{{ name_placeholder or '메뉴 이름' }}" aria-label="메뉴 이름">
   <input class="input-compact w-27.5" name="item_price" inputmode="numeric" pattern="[0-9]*" autocomplete="off" value="{{ price }}" placeholder="금액" aria-label="금액">
-  <input type="hidden" name="item_qty" value="1">
+  <input type="hidden" name="item_qty" value="{{ qty }}">
 </div>
 {% endmacro %}
 
