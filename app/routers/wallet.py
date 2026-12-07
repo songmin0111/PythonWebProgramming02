@@ -133,7 +133,7 @@ def pay_page(
     response_class=RedirectResponse,
     status_code=303,
 )
-def charge_success(
+async def charge_success(
     paymentKey: str = Query(...),
     orderId: str = Query(...),
     amount: int = Query(...),
@@ -141,7 +141,7 @@ def charge_success(
     db: Session = Depends(get_db),
 ):
     try:
-        order = wallet_service.confirm_charge(db, user, paymentKey, orderId, amount)
+        order = await wallet_service.confirm_charge(db, user, paymentKey, orderId, amount)
     except wallet_service.PaymentOrderNotFound:
         return RedirectResponse(_failed_url(message="충전 주문을 찾을 수 없어요"), status_code=303)
     except wallet_service.PaymentNotConfirmed as e:

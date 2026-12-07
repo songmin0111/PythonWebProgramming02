@@ -13,6 +13,7 @@ from app.services.pots.common import (
     _load_pot_for_host,
     _refund_members,
 )
+from app.services.pots.settlement import _settle_if_all_confirmed
 
 
 def create_pot(db: Session, host: User, data: PotCreateForm) -> Pot:
@@ -81,7 +82,8 @@ EDIT_ONLY_RECRUITING = "모집 중인 팟만 수정할 수 있어요"
 
 
 def update_pot(db: Session, pot: Pot, user: User, data: PotUpdateForm) -> Pot:
-    """총대 본인의 팟 정보 수정 (모집 중일 때만, 참여 신청이 존재하면 금액 관련 필드는 수정 제한)"""
+    """총대 본인의 팟 정보 수정 (모집 중일 때만, 참여 신청이 존재하면 금액 관련 필드는 수정 제한).
+    총대 본인 메뉴는 참여 신청이 있어도 수정 가능 (총대는 포인트를 보관하지 않아 다른 사람 돈에 영향 없음)"""
     if pot.host_id != user.id:
         raise NotPotHost
     if pot.status != PotStatus.RECRUITING.value:
@@ -99,13 +101,38 @@ def update_pot(db: Session, pot: Pot, user: User, data: PotUpdateForm) -> Pot:
         pot.delivery_fee = data.delivery_fee
         pot.free_delivery_min = data.free_delivery_min
 
-    db.commit()
+    try:
+        if data.items is not None:
+            _replace_host_items(db, pot, data.items)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
     db.refresh(pot)
     return pot
 
 
+def _replace_host_items(db: Session, pot: Pot, items) -> None:
+    """총대 본인의 주문 항목을 새 목록으로 바꾸고 합계 갱신. 커밋은 호출한 쪽에서"""
+    # 아직 모집 중인지 DB에서 다시 확인 (같은 순간 주문·취소됐으면 수정하지 않음)
+    if not _claim(db, pot, {PotStatus.RECRUITING.value}, PotStatus.RECRUITING.value):
+        raise InvalidPotState(EDIT_ONLY_RECRUITING)
+
+    host_part = next(p for p in pot.participations if p.user_id == pot.host_id)
+    host_part.items.clear()
+    db.flush()
+    for item in items:
+        host_part.items.append(OrderItem(name=item.name, qty=item.qty, price=item.price))
+    host_part.item_total = sum(item.qty * item.price for item in items)
+
+    # 바뀐 메뉴로 목표 금액을 처음 채우면 모집 완료 시각 기록
+    if pot.recruited_at is None and pot.accepted_total >= pot.goal_amount:
+        pot.recruited_at = datetime.now(timezone.utc)
+
+
 def arrive_pot(db: Session, pot_id: int, user: User) -> Pot:
-    """총대가 주문 완료(ORDERED) 상태인 팟의 도착을 알리고 수령 확인 대기(ARRIVED)로 전환"""
+    """총대가 주문 완료(ORDERED) 상태인 팟의 도착을 알리고 수령 확인 대기(ARRIVED)로 전환.
+    총대 혼자인 팟은 수령 확인할 사람이 없으므로 바로 정산 완료(SETTLED)"""
     pot = _load_pot(db, pot_id)
 
     if pot.host_id != user.id:
@@ -117,6 +144,7 @@ def arrive_pot(db: Session, pot_id: int, user: User) -> Pot:
     try:
         if not _claim(db, pot, {PotStatus.ORDERED.value}, PotStatus.ARRIVED.value, arrived_at=datetime.now(timezone.utc)):
             raise InvalidPotState("주문 완료 상태인 팟만 도착 알림을 보낼 수 있어요")
+        _settle_if_all_confirmed(db, pot)  # 참여자가 있으면 아직 아무도 확인 전이라 정산하지 않음
         db.commit()
     except Exception:
         db.rollback()

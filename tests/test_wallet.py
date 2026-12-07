@@ -1,7 +1,9 @@
 """지갑(/wallet) · 토스 포인트 충전(/wallet/charge/*) 테스트. 토스 승인 API는 가짜 함수로 바꿔 끼움"""
+import asyncio
 from dataclasses import replace
 from datetime import datetime, timezone
 
+import httpx
 import pytest
 from sqlalchemy import select
 
@@ -26,7 +28,7 @@ def toss_calls(monkeypatch):
     """토스 승인 API 대신 호출 기록만 남기고 DONE을 돌려줌"""
     calls = []
 
-    def fake_confirm(payment_key, order_id, amount):
+    async def fake_confirm(payment_key, order_id, amount):
         calls.append((payment_key, order_id, amount))
         return {"status": "DONE", "orderId": order_id, "totalAmount": amount}
 
@@ -229,7 +231,7 @@ def test_success_with_tampered_amount_is_rejected(client, db, toss_calls):
 
 
 def test_success_when_toss_rejects_keeps_balance(client, db, monkeypatch):
-    def reject(payment_key, order_id, amount):
+    async def reject(payment_key, order_id, amount):
         raise wallet_service.TossConfirmError("REJECT_CARD_COMPANY", "카드사에서 결제를 거절했어요")
 
     monkeypatch.setattr(wallet_service, "toss_confirm", reject)
@@ -298,12 +300,12 @@ def test_toss_confirm_sends_basic_auth(monkeypatch):
         def json(self):
             return {"status": "DONE"}
 
-    def fake_post(url, headers, json, timeout):
+    async def fake_post(self, url, headers, json):
         sent.update(url=url, headers=headers, json=json)
         return FakeResponse()
 
-    monkeypatch.setattr(wallet_service.httpx, "post", fake_post)
-    assert wallet_service.toss_confirm("pk", "dukpot-abcdef", 30000) == {"status": "DONE"}
+    monkeypatch.setattr(wallet_service.httpx.AsyncClient, "post", fake_post)
+    assert asyncio.run(wallet_service.toss_confirm("pk", "dukpot-abcdef", 30000)) == {"status": "DONE"}
     assert sent["url"] == "https://api.tosspayments.com/v1/payments/confirm"
     assert sent["headers"]["Authorization"] == "Basic dGVzdF9za19mYWtlOg=="  # base64("test_sk_fake:")
     assert sent["json"] == {"paymentKey": "pk", "orderId": "dukpot-abcdef", "amount": 30000}
@@ -317,7 +319,25 @@ def test_toss_confirm_error_raises(monkeypatch):
         def json(self):
             return {"code": "INVALID_REQUEST", "message": "잘못된 요청입니다."}
 
-    monkeypatch.setattr(wallet_service.httpx, "post", lambda *a, **k: FakeResponse())
+    async def fake_post(*args, **kwargs):
+        return FakeResponse()
+
+    monkeypatch.setattr(wallet_service.httpx.AsyncClient, "post", fake_post)
     with pytest.raises(wallet_service.TossConfirmError) as e:
-        wallet_service.toss_confirm("pk", "dukpot-abcdef", 30000)
+        asyncio.run(wallet_service.toss_confirm("pk", "dukpot-abcdef", 30000))
     assert e.value.code == "INVALID_REQUEST"
+
+
+def test_network_error_marks_order_failed(client, db, monkeypatch):
+    async def timeout(*args, **kwargs):
+        raise httpx.ConnectTimeout("timeout")
+
+    _login(client)
+    order_id = _create_order(client)
+    # TestClient도 httpx를 쓰므로 비동기 클라이언트만 바꿔 끼움
+    monkeypatch.setattr(wallet_service.httpx.AsyncClient, "post", timeout)
+    res = _success(client, order_id)
+
+    assert res.headers["location"].startswith(f"/wallet/charge/failed?order_id={order_id}")
+    assert db.scalar(select(PaymentOrder)).status == "FAILED"
+    assert _me(db).balance == 100000

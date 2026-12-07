@@ -73,17 +73,18 @@
     {{ field("pickup_place", "수령 장소", values.get("pickup_place", pot.pickup_place if pot else ""),
     errors.get("pickup_place"), placeholder=ex.pickup_place) }}
 
-    {% if not editing %}
     <p class="text-body font-semibold text-ink">내 주문</p>
     <div class="flex flex-col gap-2" id="item-rows">
       {% for item in (values.get("items") or [{}]) %}
-      {{ item_row(item.get("name", ""), item.get("price", ""), ex.item_name) }}
+      {{ item_row(item.get("name", ""), item.get("price", ""), ex.item_name, item.get("qty") or 1) }}
       {% endfor %}
     </div>
     {% if errors.get("items") %}<p class="error-text">{{ errors["items"] }}</p>{% endif %}
     <template id="item-row-template">{{ item_row(name_placeholder=ex.item_name) }}</template>
     <button class="btn-link w-fit text-body-sm" type="button" data-add-item>+ 메뉴 추가</button>
     <p class="text-small text-ink-mute">참여자가 각자 메뉴와 금액을 직접 입력하고, 배송비만 N빵해요. 목표 금액을 채우면 주문할 수 있어요.</p>
+    {% if editing %}
+    <p class="text-small text-ink-mute">메뉴를 빼려면 이름과 금액을 모두 지우고 저장해 주세요.</p>
     {% endif %}
   </div>
 

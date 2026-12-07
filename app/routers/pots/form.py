@@ -41,6 +41,13 @@ def _form_page(
     form_values = dict(values) if values else {}
     if pot is None and not form_values.get("items"):
         form_values["items"] = [{"name": "", "qty": 1, "price": ""}]
+    elif pot is not None and "items" not in form_values:
+        # 수정 화면은 총대 본인의 기존 메뉴를 미리 채움
+        form_values["items"] = [
+            {"name": i.name, "qty": i.qty, "price": i.price}
+            for p in pot.participations if p.user_id == pot.host_id
+            for i in p.items
+        ]
 
     return render(
         request,
@@ -205,6 +212,9 @@ def edit_pot(
     free_delivery_min: str = Form(""),
     pickup_place: str = Form(""),
     deadline: str = Form(""),
+    item_name: list[str] = Form([], description="총대 주문 상품명 목록"),
+    item_qty: list[str] = Form([], description="총대 주문 수량 목록 (1개 이상)"),
+    item_price: list[str] = Form([], description="총대 주문 단가 목록 (100원 이상)"),
     user: User = Depends(require_login),
     db: Session = Depends(get_db),
 ):
@@ -259,6 +269,18 @@ def edit_pot(
         "deadline": deadline,
     }
 
+    # 메뉴 칸이 아예 없는 요청은 기존 메뉴 유지. 이름·금액을 모두 비운 줄은 삭제로 처리
+    items = None
+    if item_name or item_price:
+        qtys = list(item_qty)
+        for i in range(len(qtys)):
+            name = item_name[i] if i < len(item_name) else ""
+            price = item_price[i] if i < len(item_price) else ""
+            if not name.strip() and not price.strip():
+                qtys[i] = ""
+        values["items"], items, item_errors = _parse_items(item_name, qtys, item_price)
+        errors.update(item_errors)
+
     if not deadline.strip():
         errors["deadline"] = "모집 마감 시각을 선택해 주세요"
 
@@ -276,6 +298,7 @@ def edit_pot(
             free_delivery_min=free_min_val,
             pickup_place=pickup_place,
             deadline=deadline,  # type: ignore[arg-type]
+            items=items,
         )
     except ValidationError as e:
         for err in e.errors():
