@@ -83,6 +83,11 @@ docker compose exec web python -m app.cleanup_photos --delete   # Docker
 - 화면마다 반복되는 부품은 클래스 하나로 써요: `field` `field-label` `input`(오류면 `invalid` 추가) `error-text` `btn-primary` `btn-link` `chip`
 - 비밀번호 칸은 `_password_field.html`, 로그아웃 버튼은 `_logout_form.html`을 include해요.
 
+## 비동기 처리
+
+- **적용한 곳:** 토스 결제 승인 (`app/services/wallet.py`의 `toss_confirm`·`confirm_charge`, `/wallet/charge/success`). 외부 서버 응답을 기다리는 구간(최대 10초)이라 `httpx.AsyncClient`와 `await`로, 기다리는 동안 서버가 다른 요청을 처리해요.
+- **DB 작업:** SQLAlchemy를 동기 방식으로 써서 대부분의 라우트는 `def`예요(FastAPI가 스레드풀에서 실행). `async` 함수 안에서 DB를 쓸 때는 `run_in_threadpool`로 감싸 이벤트 루프를 막지 않아요.
+
 ## 폴더 구조
 
 > 앱 코드 작성 후 채울 예정이에요.
