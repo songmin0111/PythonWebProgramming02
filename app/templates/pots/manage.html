@@ -69,13 +69,16 @@
   <h2 class="text-body font-semibold text-ink">신청 대기 ({{ pot.pending|length }})</h2>
   {% for p in pot.pending %}
   <div class="flex flex-col gap-2.5 rounded-input border-2 border-primary bg-white p-3.5">
-    <div class="flex items-start justify-between gap-3">
+    <a class="flex items-start justify-between gap-3 no-underline" href="/pots/{{ pot.id }}/requests/{{ p.id }}">
       <div class="flex min-w-0 flex-col gap-0.5">
         <p class="text-body font-semibold text-ink">{{ p.user.nickname }}</p>
         <p class="text-small text-ink-sub">{{ p.items|map(attribute="name")|join(" · ") }}{% if p.request_note %} · {{ p.request_note }}{% endif %}</p>
       </div>
-      <p class="shrink-0 text-body font-bold text-ink">{{ p.item_total|won }}</p>
-    </div>
+      <div class="flex shrink-0 flex-col items-end gap-0.5">
+        <p class="text-body font-bold text-ink">{{ p.item_total|won }}</p>
+        <p class="text-small font-semibold text-primary">확인하기</p>
+      </div>
+    </a>
     <form class="flex gap-2" method="post" action="/pots/{{ pot.id }}/requests/{{ p.id }}/accept">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <a class="btn-compact-outline" href="/pots/{{ pot.id }}/requests/{{ p.id }}">거절</a>
