@@ -7,6 +7,7 @@ from sqlalchemy import select
 
 from app.models import OrderItem, Participation, ParticipationStatus, Pot, PotStatus, User
 from tests.conftest import login, post_form, signup
+from tests.test_concurrency import _member, _user
 
 TEMPLATES_DIR = Path(__file__).resolve().parent.parent / "app" / "templates"
 
@@ -1044,6 +1045,7 @@ def test_arrive_pot_success_updates_status_and_arrived_at(client, db):
     pot.status = PotStatus.ORDERED.value
     pot.arrived_at = None
     db.commit()
+    _member(db, pot, _user(db, "member01@duksung.ac.kr"), ParticipationStatus.ACCEPTED.value)
 
     res = post_form(client, f"/pots/{pot.id}/arrive", {}, token_from="/pots/new")
     assert res.status_code == 303

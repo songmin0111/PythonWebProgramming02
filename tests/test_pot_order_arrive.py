@@ -1,9 +1,10 @@
 """주문 완료 처리·도착 알리기 테스트"""
 from sqlalchemy import select
 
-from app.models import Participation, ParticipationStatus, Pot, PotStatus, User
+from app.models import LedgerEntry, Participation, ParticipationStatus, Pot, PotStatus, User
 from tests.conftest import login, post_form, signup
 from tests.pot_helpers import _valid_pot_form, ensure_pot_templates  # noqa: F401 (autouse fixture)
+from tests.test_concurrency import _member, _user
 
 
 # ---------- 10. 도착 알리기 (POST /pots/{pot_id}/arrive) ----------
@@ -76,6 +77,7 @@ def test_arrive_pot_success_updates_status_and_arrived_at(client, db):
     pot.status = PotStatus.ORDERED.value
     pot.arrived_at = None
     db.commit()
+    _member(db, pot, _user(db, "member01@duksung.ac.kr"), ParticipationStatus.ACCEPTED.value)
 
     res = post_form(client, f"/pots/{pot.id}/arrive", {}, token_from="/pots/new")
     assert res.status_code == 303
@@ -84,6 +86,27 @@ def test_arrive_pot_success_updates_status_and_arrived_at(client, db):
     db.refresh(pot)
     assert pot.status == PotStatus.ARRIVED.value
     assert pot.arrived_at is not None
+
+
+def test_arrive_host_only_pot_settles_immediately(client, db):
+    signup(client, school_email="host1234@duksung.ac.kr", nickname="총대덕새")
+    login(client, email="host1234@duksung.ac.kr")
+    post_form(client, "/pots", _valid_pot_form(goal_amount="10000"), token_from="/pots/new")
+    pot = db.scalar(select(Pot))
+    post_form(client, f"/pots/{pot.id}/order", {}, token_from="/pots/new")
+
+    res = post_form(client, f"/pots/{pot.id}/arrive", {}, token_from="/pots/new")
+
+    assert res.status_code == 303
+    db.refresh(pot)
+    assert pot.status == PotStatus.SETTLED.value
+    host_part = db.scalar(select(Participation).where(Participation.pot_id == pot.id))
+    db.refresh(host_part)
+    assert host_part.status == ParticipationStatus.SETTLED.value
+    assert db.scalar(select(LedgerEntry).where(LedgerEntry.pot_id == pot.id)) is None  # 총대 몫은 직접 결제라 포인트 이동 없음
+    page = client.get(f"/pots/{pot.id}/requests")  # 정산 완료 화면으로 이동
+    assert "0P 정산 완료" in page.text
+    assert "참여자 없이 진행한 팟이에요" in page.text
 
 
 # ---------- 11. 주문 완료 처리 (POST /pots/{pot_id}/order) ----------
