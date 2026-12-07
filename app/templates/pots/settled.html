@@ -12,7 +12,7 @@
 <section class="flex flex-1 flex-col items-center justify-center gap-4 px-6 pt-3 pb-2">
   <div class="status-icon bg-success-soft text-success">✓</div>
   <h1 class="text-large font-bold text-ink">{{ received|points }} 정산 완료</h1>
-  <p class="text-body-sm text-ink-sub">{{ pot.title }} · 참여자 {{ members|length }}명 모두 확인</p>
+  <p class="text-body-sm text-ink-sub">{{ pot.title }} · {{ "참여자 " ~ members|length ~ "명 모두 확인" if members else "참여자 없이 진행한 팟이에요" }}</p>
 
   <div class="summary-box w-full">
     {{ row("정산 전 사용 가능", balance_before|points) }}

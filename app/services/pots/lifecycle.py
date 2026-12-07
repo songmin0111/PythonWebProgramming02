@@ -13,6 +13,7 @@ from app.services.pots.common import (
     _load_pot_for_host,
     _refund_members,
 )
+from app.services.pots.settlement import _settle_if_all_confirmed
 
 
 def create_pot(db: Session, host: User, data: PotCreateForm) -> Pot:
@@ -130,7 +131,8 @@ def _replace_host_items(db: Session, pot: Pot, items) -> None:
 
 
 def arrive_pot(db: Session, pot_id: int, user: User) -> Pot:
-    """총대가 주문 완료(ORDERED) 상태인 팟의 도착을 알리고 수령 확인 대기(ARRIVED)로 전환"""
+    """총대가 주문 완료(ORDERED) 상태인 팟의 도착을 알리고 수령 확인 대기(ARRIVED)로 전환.
+    총대 혼자인 팟은 수령 확인할 사람이 없으므로 바로 정산 완료(SETTLED)"""
     pot = _load_pot(db, pot_id)
 
     if pot.host_id != user.id:
@@ -142,6 +144,7 @@ def arrive_pot(db: Session, pot_id: int, user: User) -> Pot:
     try:
         if not _claim(db, pot, {PotStatus.ORDERED.value}, PotStatus.ARRIVED.value, arrived_at=datetime.now(timezone.utc)):
             raise InvalidPotState("주문 완료 상태인 팟만 도착 알림을 보낼 수 있어요")
+        _settle_if_all_confirmed(db, pot)  # 참여자가 있으면 아직 아무도 확인 전이라 정산하지 않음
         db.commit()
     except Exception:
         db.rollback()
