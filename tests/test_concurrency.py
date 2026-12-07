@@ -5,6 +5,7 @@
 세션 B가 먼저 데이터를 읽어 두고(요청 B가 읽은 시점), 세션 A가 처리·커밋한 뒤(요청 A 완료),
 세션 B가 처음 읽어 둔 옛 값을 가진 채로 처리한다.
 """
+import asyncio
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -251,7 +252,7 @@ def test_other_writes_work_while_waiting_for_toss(db):
     order = _order(db, payer)
     other_write = {}
 
-    def slow_confirm(payment_key, order_id, amount):
+    async def slow_confirm(payment_key, order_id, amount):
         sess = _short_wait_session()
         try:
             wallet_service.change_balance(sess, other.id, 10000, LedgerType.CHARGE.value)
@@ -265,9 +266,9 @@ def test_other_writes_work_while_waiting_for_toss(db):
 
     sess_a = SessionLocal()
     try:
-        wallet_service.confirm_charge(
+        asyncio.run(wallet_service.confirm_charge(
             sess_a, sess_a.get(User, payer.id), "pk_test", order.order_id, 30000, confirm=slow_confirm
-        )
+        ))
     finally:
         sess_a.close()
 
@@ -284,11 +285,11 @@ def test_same_order_confirmed_twice_at_once_charges_once(db):
     order = _order(db, payer)
     calls, second = [], {}
 
-    def slow_confirm(payment_key, order_id, amount):
+    async def slow_confirm(payment_key, order_id, amount):
         calls.append(order_id)
         sess = _short_wait_session()
         try:
-            wallet_service.confirm_charge(sess, sess.get(User, payer.id), "pk_test", order_id, 30000, confirm=slow_confirm)
+            await wallet_service.confirm_charge(sess, sess.get(User, payer.id), "pk_test", order_id, 30000, confirm=slow_confirm)
             second["result"] = "charged"
         except wallet_service.PaymentNotConfirmed as e:
             second["result"] = str(e)
@@ -300,9 +301,9 @@ def test_same_order_confirmed_twice_at_once_charges_once(db):
 
     sess_a = SessionLocal()
     try:
-        wallet_service.confirm_charge(
+        asyncio.run(wallet_service.confirm_charge(
             sess_a, sess_a.get(User, payer.id), "pk_test", order.order_id, 30000, confirm=slow_confirm
-        )
+        ))
     finally:
         sess_a.close()
 
@@ -317,11 +318,11 @@ def test_toss_reject_after_claim_marks_failed(db):
     payer = _user(db, "payer001@duksung.ac.kr", balance=0)
     order = _order(db, payer)
 
-    def reject(payment_key, order_id, amount):
+    async def reject(payment_key, order_id, amount):
         raise wallet_service.TossConfirmError("REJECT_CARD_COMPANY", "카드사에서 거절했어요")
 
     with pytest.raises(wallet_service.PaymentNotConfirmed):
-        wallet_service.confirm_charge(db, db.get(User, payer.id), "pk_test", order.order_id, 30000, confirm=reject)
+        asyncio.run(wallet_service.confirm_charge(db, db.get(User, payer.id), "pk_test", order.order_id, 30000, confirm=reject))
     db.expire_all()
     assert db.get(PaymentOrder, order.id).status == PaymentStatus.FAILED.value
     assert db.get(User, payer.id).balance == 0

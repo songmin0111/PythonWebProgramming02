@@ -4,6 +4,7 @@ import secrets
 from datetime import datetime, timedelta, timezone
 
 import httpx
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy.orm.attributes import set_committed_value
@@ -175,17 +176,18 @@ def get_my_order(db: Session, user: User, order_id: str) -> PaymentOrder:
     return order
 
 
-def toss_confirm(payment_key: str, order_id: str, amount: int) -> dict:
-    """토스 결제 승인 API 호출. 시크릿 키 + ':'를 base64로 Basic 인증"""
+async def toss_confirm(payment_key: str, order_id: str, amount: int) -> dict:
+    """토스 결제 승인 API 호출. 시크릿 키 + ':'를 base64로 Basic 인증.
+    외부 서버 응답을 기다리는 동안 다른 요청을 처리할 수 있게 비동기로 호출"""
     secret = get_settings().toss_secret_key
     auth = base64.b64encode(f"{secret}:".encode()).decode()
     try:
-        res = httpx.post(
-            TOSS_CONFIRM_URL,
-            headers={"Authorization": f"Basic {auth}", "Content-Type": "application/json"},
-            json={"paymentKey": payment_key, "orderId": order_id, "amount": amount},
-            timeout=10,
-        )
+        async with httpx.AsyncClient(timeout=10) as client:
+            res = await client.post(
+                TOSS_CONFIRM_URL,
+                headers={"Authorization": f"Basic {auth}", "Content-Type": "application/json"},
+                json={"paymentKey": payment_key, "orderId": order_id, "amount": amount},
+            )
     except httpx.HTTPError:
         raise TossConfirmError("NETWORK_ERROR", "결제 서버에 연결하지 못했어요")
     data = res.json() if res.content else {}
@@ -194,16 +196,44 @@ def toss_confirm(payment_key: str, order_id: str, amount: int) -> dict:
     return data
 
 
-def confirm_charge(
+async def confirm_charge(
     db: Session, user: User, payment_key: str, order_id: str, amount: int, confirm=None,
 ) -> PaymentOrder:
     """successUrl 처리: 금액 검증 → 토스 승인 → 잔액 증가 + 원장 CHARGE(+) + 주문 DONE.
     READY → PROCESSING 선점을 먼저 커밋해 같은 주문을 두 번 승인하지 않고,
-    토스 API(최대 10초)는 DB 쓰기 잠금 없이 기다림. 그동안 다른 사람의 쓰기 요청도 바로 처리됨"""
+    토스 API(최대 10초)는 DB 쓰기 잠금 없이 기다림. 그동안 다른 사람의 쓰기 요청도 바로 처리됨.
+    DB 작업은 동기 SQLAlchemy라서 이벤트 루프를 막지 않게 스레드풀에서 실행"""
     confirm = confirm or toss_confirm  # 테스트에서 toss_confirm을 바꿔 끼울 수 있게 호출 시점에 찾음
+    order, user_id, already_done = await run_in_threadpool(
+        _claim_order, db, user, payment_key, order_id, amount
+    )
+    if already_done:
+        return order
+
+    try:
+        result = await confirm(payment_key, order_id, amount)  # DB 트랜잭션 밖에서 대기
+        if result.get("status") != "DONE":
+            raise TossConfirmError(result.get("status", "UNKNOWN"), "결제가 승인되지 않았어요")
+    except TossConfirmError as e:
+        await run_in_threadpool(_mark_failed, db, order, PaymentStatus.PROCESSING.value)
+        raise PaymentNotConfirmed(e.message)
+    except BaseException:
+        # 예상 못 한 오류나 요청 취소: 결제 대기(READY)로 되돌려 다시 시도할 수 있게 함
+        # (취소된 상태에서는 await를 할 수 없어 바로 실행)
+        _set_status(db, order, PaymentStatus.PROCESSING.value, PaymentStatus.READY.value)
+        raise
+
+    return await run_in_threadpool(_complete_charge, db, order, user_id, amount)
+
+
+def _claim_order(
+    db: Session, user: User, payment_key: str, order_id: str, amount: int,
+) -> tuple[PaymentOrder, int, bool]:
+    """주문·금액 확인 후 READY → PROCESSING 선점. (주문, 회원 번호, 이미 충전됐는지)를 돌려줌"""
+    user_id = user.id  # 커밋 뒤에 다시 읽지 않도록 미리 꺼내 둠
     order = get_my_order(db, user, order_id)
     if order.status == PaymentStatus.DONE.value:
-        return order  # 새로고침 등으로 다시 들어온 경우: 이미 충전됨
+        return order, user_id, True  # 새로고침 등으로 다시 들어온 경우: 이미 충전됨
     if order.status == PaymentStatus.PROCESSING.value:
         raise PaymentNotConfirmed("이미 처리 중인 주문이에요")
     if order.status != PaymentStatus.READY.value:
@@ -222,19 +252,10 @@ def confirm_charge(
         db.rollback()
         raise PaymentNotConfirmed("이미 처리 중인 주문이에요")
     db.commit()
+    return order, user_id, False
 
-    try:
-        result = confirm(payment_key, order_id, amount)  # DB 트랜잭션 밖에서 대기
-        if result.get("status") != "DONE":
-            raise TossConfirmError(result.get("status", "UNKNOWN"), "결제가 승인되지 않았어요")
-    except TossConfirmError as e:
-        _mark_failed(db, order, PaymentStatus.PROCESSING.value)
-        raise PaymentNotConfirmed(e.message)
-    except Exception:
-        # 예상 못 한 오류: 예전처럼 결제 대기(READY)로 되돌려 다시 시도할 수 있게 함
-        _set_status(db, order, PaymentStatus.PROCESSING.value, PaymentStatus.READY.value)
-        raise
 
+def _complete_charge(db: Session, order: PaymentOrder, user_id: int, amount: int) -> PaymentOrder:
     # 승인 성공: 새 트랜잭션에서 PROCESSING → DONE + 잔액 증가 + 원장 CHARGE(+)
     now = datetime.now(timezone.utc)
     try:
@@ -245,7 +266,7 @@ def confirm_charge(
         ).rowcount
         if done != 1:
             raise PaymentNotConfirmed("이미 처리 중인 주문이에요")
-        change_balance(db, user.id, amount, LedgerType.CHARGE.value, created_at=now)  # 충전은 +
+        change_balance(db, user_id, amount, LedgerType.CHARGE.value, created_at=now)  # 충전은 +
         db.commit()
     except Exception:
         db.rollback()
